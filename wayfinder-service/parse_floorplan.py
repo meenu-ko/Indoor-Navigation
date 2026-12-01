@@ -75,6 +75,7 @@ class Path_:
     curved: bool
     filled: bool
     role: str = "wall"              # wall | text | door | leaf | tread | xsym | fill
+    cpts: np.ndarray = None         # sampled points of the curved parts only
 
 
 def bez(p0, c1, c2, p3, n=10):
@@ -86,7 +87,7 @@ def bez(p0, c1, c2, p3, n=10):
 def load_paths(page) -> list[Path_]:
     out = []
     for g in page.get_drawings():
-        segs, pts, curved = [], [], False
+        segs, pts, cpts, curved = [], [], [], False
         for it in g["items"]:
             k = it[0]
             if k == "l":
@@ -98,6 +99,7 @@ def load_paths(page) -> list[Path_]:
                 for i in range(len(P) - 1):
                     segs.append((*P[i], *P[i + 1]))
                 pts += [tuple(p) for p in P]
+                cpts += [tuple(p) for p in P]
             elif k == "re":
                 r = it[1]
                 c = [(r.x0, r.y0), (r.x1, r.y0), (r.x1, r.y1), (r.x0, r.y1)]
@@ -114,7 +116,8 @@ def load_paths(page) -> list[Path_]:
             continue
         P = np.array(pts, float)
         out.append(Path_(segs, P, (P[:, 0].min(), P[:, 1].min(), P[:, 0].max(), P[:, 1].max()),
-                         curved, g["type"] in ("f", "fs") and g.get("fill") is not None))
+                         curved, g["type"] in ("f", "fs") and g.get("fill") is not None,
+                         cpts=np.array(cpts, float) if len(cpts) >= 6 else None))
     return out
 
 
@@ -135,6 +138,9 @@ def fit_circle(P):
 
 def parse_scale(s: str) -> float:
     """'1/32in=1ft' or '1in=50ft' -> feet per PDF point."""
+    m = re.fullmatch(r"\s*([\d.]+)\s*ft/pt\s*", s)
+    if m:
+        return float(m.group(1))
     m = re.fullmatch(r"\s*([\d./]+)\s*(?:in|\")\s*=\s*([\d.]+)\s*(?:ft|')\s*", s)
     if not m:
         sys.exit(f"Can't read --scale {s!r}. Use a form like 1/32in=1ft or 1in=50ft.")
@@ -166,10 +172,29 @@ def find_door_arcs(paths, k):
         if len(p.pts) < 6 or p.filled or p.role != "wall":
             continue
         cx, cy, r, res, sweep = fit_circle(p.pts)
+        apts = p.pts
+        if res >= 0.15 * r and p.cpts is not None and len(p.pts) - len(p.cpts) <= 8:
+            # the arc and its leaf drawn as one path: fit the curved part by itself
+            cx, cy, r, res, sweep = fit_circle(p.cpts)
+            apts = p.cpts
+        known = None
+        if not (res < 0.15 * r and 70 <= sweep <= 110):
+            # a leaf and its swing drawn as one polyline: hinge -> leaf end -> ... -> closed end
+            q = p.pts[np.r_[True, np.abs(np.diff(p.pts, axis=0)).sum(1) > 1e-6]]
+            for cand, hp in ((q[1:], q[0]), (q[:-1][::-1], q[-1])):
+                if len(cand) < 5:
+                    continue
+                c2 = fit_circle(cand)
+                if (c2[3] < 0.05 * c2[2] and 70 <= c2[4] <= 110
+                        and math.hypot(hp[0] - c2[0], hp[1] - c2[1]) < 0.2 * c2[2]):
+                    cx, cy, r, res, sweep = c2
+                    apts = cand
+                    known = (tuple(cand[0]), tuple(cand[-1]))
+                    break
         rft = r * k
         if res < 0.05 * r and 1.0 <= rft <= 5.0 and 165 <= sweep <= 195:
             # a half circle standing on an opening: double-acting doors. The opening is the chord.
-            ang = np.unwrap(np.arctan2(p.pts[:, 1] - cy, p.pts[:, 0] - cx))
+            ang = np.unwrap(np.arctan2(apts[:, 1] - cy, apts[:, 0] - cx))
             e0 = (cx + r * math.cos(ang.min()), cy + r * math.sin(ang.min()))
             e1 = (cx + r * math.cos(ang.max()), cy + r * math.sin(ang.max()))
             d = Door(e0, 2 * r, [e1, e1], closed_end=e1, leaf_end=e1)
@@ -177,12 +202,16 @@ def find_door_arcs(paths, k):
             semis.append(d)
             continue
         if res < 0.15 * r and 2.0 <= rft <= 4.5 and 70 <= sweep <= 110:
-            ang = np.arctan2(p.pts[:, 1] - cy, p.pts[:, 0] - cx)
+            ang = np.arctan2(apts[:, 1] - cy, apts[:, 0] - cx)
             ang = np.unwrap(ang)
             i0, i1 = int(ang.argmin()), int(ang.argmax())
             e0 = (cx + r * math.cos(ang[i0]), cy + r * math.sin(ang[i0]))
             e1 = (cx + r * math.cos(ang[i1]), cy + r * math.sin(ang[i1]))
-            doors.append((p, Door((cx, cy), r, [e0, e1])))
+            d = Door((cx, cy), r, [e0, e1])
+            if known:
+                d.leaf_end, d.closed_end = known
+                d.ends = [known[0], known[1]]
+            doors.append((p, d))
     # arcs that share a center with another arc of similar size are pieces of a circle
     # (seals, columns, round tables), not door swings
     keep = []
@@ -198,7 +227,7 @@ def find_door_arcs(paths, k):
 def attach_leaves(doors, paths):
     """The open leaf is a straight line from the hinge to one arc end. The other end is
     where the door sits when closed, i.e. the far side of the opening."""
-    segs = [(i, s) for i, p in enumerate(paths) if p.role == "wall" for s in p.segs]
+    segs = [(i, s) for i, p in enumerate(paths) if p.role in ("wall", "door") for s in p.segs]
     if not segs:
         return
     S = np.array([s for _, s in segs])
@@ -221,7 +250,7 @@ def attach_leaves(doors, paths):
             d.closed_end = d.ends[1 - ei]
             # mark the whole path that holds this segment as a leaf if it is just the leaf
             pi = segs[j][0]
-            if len(paths[pi].segs) <= 2:
+            if len(paths[pi].segs) <= 2 and paths[pi].role == "wall":
                 paths[pi].role = "leaf"
 
 
@@ -361,10 +390,41 @@ def cluster_text(paths, k, H, roi):
 
 
 OCR_CFG = "--psm 7 -c tessedit_char_whitelist=0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ()."
+NO_TESSERACT = ("Tesseract OCR can't be found, so room labels can't be read. Install it "
+                "(Windows: the UB Mannheim installer), or if it is installed, set the TESSERACT_CMD "
+                "environment variable to the full path of tesseract.exe and start again.")
+
+
+def find_tesseract():
+    """Point pytesseract at the Tesseract program, also when it is installed but not on PATH
+    (the usual case on Windows). Returns its path, or None when it can't be found."""
+    import os
+    import shutil
+    places = [os.environ.get("TESSERACT_CMD"), shutil.which("tesseract")]
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramW6432"),
+                 os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs"), os.environ.get("LOCALAPPDATA")):
+        if base:
+            places.append(os.path.join(base, "Tesseract-OCR", "tesseract.exe"))
+    for cmd in places:
+        if cmd and os.path.isfile(cmd):
+            pytesseract.pytesseract.tesseract_cmd = cmd
+            try:
+                pytesseract.get_tesseract_version()
+                return cmd
+            except Exception:
+                continue
+    return None
 
 
 def _read(img):
-    data = pytesseract.image_to_data(img, config=OCR_CFG, output_type=pytesseract.Output.DICT)
+    if img is None or img.size == 0 or min(img.shape[:2]) < 8:
+        return "", 0.0
+    try:
+        data = pytesseract.image_to_data(img, config=OCR_CFG, output_type=pytesseract.Output.DICT)
+    except pytesseract.TesseractNotFoundError:
+        raise                              # not a bad image: nothing at all can be read
+    except Exception:
+        return "", 0.0
     words = [(t, float(c)) for t, c in zip(data["text"], data["conf"]) if t.strip()]
     return "".join(t for t, _ in words), min((c for _, c in words), default=0.0)
 
@@ -387,11 +447,15 @@ def ocr_line(page, paths, members, k, H):
     cands = [_read(img)]
     # (b) the PDF itself, letters ~32 px tall, thickened by 2 px
     dpi = int(72 * 32 / (H / k))
-    pix = page.get_pixmap(dpi=dpi, clip=fitz.Rect(x0 - 2, y0 - 2, x1 + 2, y1 + 2), colorspace=fitz.csGRAY)
-    im = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w)
-    ink = cv2.dilate((im < 200).astype(np.uint8), np.ones((2, 2), np.uint8))
-    im = cv2.copyMakeBorder(255 - ink * 255, 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=255)
-    cands.append(_read(im))
+    clip = fitz.Rect(x0 - 2, y0 - 2, x1 + 2, y1 + 2) & page.rect
+    pix = page.get_pixmap(dpi=dpi, clip=clip, colorspace=fitz.csGRAY) if not clip.is_empty else None
+    if pix is not None and pix.w > 4 and pix.h > 4:
+        im = np.frombuffer(pix.samples, np.uint8).reshape(pix.h, pix.w)
+        ink = cv2.dilate((im < 200).astype(np.uint8), np.ones((2, 2), np.uint8))
+        im = cv2.copyMakeBorder(255 - ink * 255, 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=255)
+        cands.append(_read(im))
+    else:
+        cands.append(("", 0.0))
     return {"cands": cands, "text": cands[0][0], "conf": cands[0][1], "members": members,
             "center": (float((x0 + x1) / 2), float((y0 + y1) / 2)),
             "bbox": (float(x0), float(y0), float(x1), float(y1))}
@@ -531,8 +595,14 @@ def classify_tokens(reads):
 # --------------------------------------------------------------------------- #
 
 def run(pdf, page_no, scale_arg, out_dir, name=None, text_height_arg=None):
+    if not find_tesseract():
+        sys.exit(NO_TESSERACT)
     doc = fitz.open(pdf)
     page = doc[page_no - 1]
+    if page.rotation:
+        # the sheet is stored sideways with a "rotate when shown" flag; bake the turn in
+        # so the line work, the lettering and the pictures all use the upright sheet
+        page.remove_rotation()
     name = name or f"{Path(pdf).stem}_p{page_no}"
     out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
     log = lambda *a: print("  ", *a)
@@ -574,9 +644,13 @@ def run(pdf, page_no, scale_arg, out_dir, name=None, text_height_arg=None):
     for p in paths:
         if len(p.pts) >= 6 and not p.filled and p.role == "wall":
             cx, cy, r, res, sw = fit_circle(p.pts)
+            apts = p.pts
+            if res >= 0.15 * r and p.cpts is not None and len(p.pts) - len(p.cpts) <= 8:
+                cx, cy, r, res, sw = fit_circle(p.cpts)
+                apts = p.cpts
             if not (res < 0.15 * r and 70 <= sw <= 110 and r > 1):
                 continue
-            ang = np.unwrap(np.arctan2(p.pts[:, 1] - cy, p.pts[:, 0] - cx))
+            ang = np.unwrap(np.arctan2(apts[:, 1] - cy, apts[:, 0] - cx))
             ends = [(cx + r * math.cos(ang.min()), cy + r * math.sin(ang.min())),
                     (cx + r * math.cos(ang.max()), cy + r * math.sin(ang.max()))]
             tol = 0.2 * r
@@ -670,6 +744,8 @@ def run(pdf, page_no, scale_arg, out_dir, name=None, text_height_arg=None):
     # as a label. Anything else stays as line work: door frames can read as "II" or "H".
     for r in reads:
         texty = any(len(t) >= 4 and (sum(ch.isdigit() for ch in t) >= 3 or "(" in t) for t, _ in r["cands"])
+        # the unit after an area ("246 FT2") when it was lettered as a line of its own
+        texty = texty or any(t.upper().replace(" ", "").rstrip(".") in ("FT", "FT2", "SF", "SQFT") for t, _ in r["cands"])
         if "id" in r or "area_sqft" in r or "code" in r or texty:
             for i in r["members"]:
                 paths[i].role = "text"
@@ -1143,7 +1219,10 @@ def run(pdf, page_no, scale_arg, out_dir, name=None, text_height_arg=None):
         "walkable_grid": {"file": f"{name}_walkable.png", "cell_m": round(WALK_CELL * FT_TO_M, 4)},
         "summary": {"spaces": len(spaces), "labeled": sum(1 for s in spaces if s["id"]), "doors": len(doors),
                     "entrances": entrances, "stair_flights": len(flights), "issues": len(issues),
-                    "sections": len(sections)},
+                    "sections": len(sections),
+                    # how many numbered spaces are joined to the largest group by detected doors
+                    "labeled_connected": sum(1 for s in live if s["id"] and comp_of[s["region"]] == main),
+                    "sections_with_rooms": len({comp_of[s["region"]] for s in live if s["id"]})},
         "spaces": spaces, "doors": door_out, "vertical": vertical,
         "walls": wall_segs,
         "graph": {"nodes": nodes, "edges": edges},
@@ -1209,8 +1288,8 @@ def classify_space(rid, code, has_treads, xsym, area):
         return "stairs", "stair suffix"
     if suf == "E" and area <= 100:
         return "elevator", "elevator suffix on a car-sized space"
-    if suf in ("EL", "L"):
-        return "lobby", "lobby suffix"
+    if suf in ("EL", "L", "LS", "LB"):
+        return "lobby", "lobby or lounge suffix"
     return ("room", "default") if rid else ("unknown", "no label")
 
 

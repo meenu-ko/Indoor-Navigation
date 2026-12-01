@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wayfinder: review</title>
+<style>
+/* Plan on the left with floor tabs and tools above it; on the right the selected space, the list of things to fix on this floor, and every change made so far. The plan itself is always drawn on light paper. */
+:root{
+  --bg:#f7f8f5; --panel:#ffffff; --ink:#17211c; --muted:#66756c; --line:#dfe5de; --soft:#eef2ed;
+  --accent:#bf5700; --accent-soft:#fff1e5; --on-accent:#ffffff; --go:#2c7a5b; --bad:#b3261e; --bad-soft:#fdecea;
+  --f-body:Arial,Helvetica,sans-serif; --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace; --r:12px;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#121614; --panel:#1b211e; --ink:#e8eee9; --muted:#9aa9a0; --line:#2f3934; --soft:#242c28;
+  --accent:#ff8f45; --accent-soft:#3a2413; --on-accent:#1c0e03; --go:#62c79f; --bad:#ff8a80; --bad-soft:#3b1d1a; color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--f-body);padding:0 16px 40px}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1500px;margin:0 auto}
+.mono{font-family:var(--f-mono);font-size:.93em}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:16px 0 12px}
+header .back{color:var(--muted);text-decoration:none;font-size:14px}
+header .back:hover{color:var(--accent)}
+h1{font-size:1.2rem;margin:0;line-height:1.15}
+.chip{font-size:12px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.chip.work{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+.chip.ok{color:var(--go);border-color:var(--go)}
+.chip.bad{background:var(--bad-soft);border-color:transparent;color:var(--bad)}
+.acts{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:7px 13px;cursor:pointer;text-decoration:none;color:inherit;display:inline-block;font-size:14px}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+.btn.primary:hover{filter:brightness(1.08);color:var(--on-accent)}
+.btn:disabled{opacity:.5;cursor:default;pointer-events:none}
+.btn.small{padding:3px 9px;font-size:12.5px;border-radius:7px}
+.banner{border-radius:10px;padding:10px 14px;margin:0 0 12px;font-size:14px;background:var(--accent-soft);color:var(--accent)}
+.banner.bad{background:var(--bad-soft);color:var(--bad)}
+.banner[hidden]{display:none}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,360px);gap:16px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
+.lbl{font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.tabs button,.tools button{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:5px 10px;cursor:pointer;font-size:14px;position:relative}
+.tabs button{font-family:var(--f-mono);min-width:36px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.tabs .n{position:absolute;top:-6px;right:-6px;background:var(--accent);color:var(--on-accent);border-radius:999px;font:700 10px var(--f-body);padding:1px 5px}
+.tools button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+.hint{padding:8px 12px;font-size:13.5px;color:var(--muted);border-bottom:1px solid var(--line);min-height:38px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hint input{width:90px;background:var(--soft);border:1px solid var(--line);border-radius:7px;padding:4px 8px}
+.hint select{background:var(--soft);border:1px solid var(--line);border-radius:7px;padding:4px 8px}
+.cv{position:relative;height:min(72vh,820px);min-height:380px;background:#e9ece7;border-radius:0 0 var(--r) var(--r);overflow:hidden;touch-action:none}
+.cv canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.cv.sel canvas{cursor:default}
+.zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:36px;height:36px;border-radius:9px;border:1px solid #cfd6ce;background:#ffffff;color:#17211c;cursor:pointer;font-weight:700}
+.key{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:4px 10px;background:rgba(255,255,255,.92);color:#17211c;border:1px solid #cfd6ce;border-radius:8px;padding:5px 9px;font-size:11.5px;max-width:calc(100% - 20px)}
+.key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:4px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}
+.side{display:flex;flex-direction:column;gap:16px}
+.box{padding:14px}
+.box h2{font-size:.98rem;margin:0 0 8px;display:flex;gap:8px;align-items:center}
+.box h2 .count{font-weight:400;color:var(--muted);font-size:13px}
+.field{display:flex;flex-direction:column;gap:3px;margin-bottom:10px}
+.field input,.field select{width:100%;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.field input{font-family:var(--f-mono)}
+.meta{font-size:13px;color:var(--muted);margin:0 0 10px}
+.list{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto}
+.list li{padding:8px 0;border-top:1px solid var(--line);font-size:13.5px;display:flex;gap:8px;align-items:flex-start}
+.list li:first-child{border-top:0}
+.list .t{flex:1;min-width:0;overflow-wrap:anywhere}
+.list button.go{background:none;border:0;padding:0;text-align:left;cursor:pointer;color:inherit;font:inherit}
+.list button.go:hover{color:var(--accent)}
+.empty{color:var(--muted);font-size:13.5px;margin:0}
+.stat b{font-size:1.05rem}
+@media (max-width:980px){.layout{grid-template-columns:1fr}.cv{height:62vh}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <a class="back" href="/">← Buildings</a>
+  <h1 id="name">Loading…</h1>
+  <span class="chip" id="status"></span>
+  <span class="chip ok" id="pub" hidden></span>
+  <span class="stat" id="stat"></span>
+  <div class="acts">
+    <a class="btn" id="log" target="_blank" rel="noopener">Build report</a>
+    <a class="btn" id="preview" target="_blank" rel="noopener">Try routes</a>
+    <button class="btn" id="rebuild">Rebuild</button>
+    <button class="btn primary" id="publish">Publish</button>
+  </div>
+</header>
+<div class="banner" id="banner" role="status" hidden></div>
+
+<main class="layout" id="app" hidden>
+  <section class="panel">
+    <div class="bar tabs" id="tabs" role="group" aria-label="Floor"><span class="lbl">Floor</span></div>
+    <div class="bar tools" id="tools" role="group" aria-label="Tool">
+      <span class="lbl">Tool</span>
+      <button data-tool="select" aria-pressed="true">Select</button>
+      <button data-tool="door" aria-pressed="false">Add door</button>
+      <button data-tool="wall" aria-pressed="false">Close a way</button>
+      <button data-tool="link" aria-pressed="false">Link floors</button>
+      <button data-tool="scale" aria-pressed="false">Set scale</button>
+    </div>
+    <div class="hint" id="hint" aria-live="polite"></div>
+    <div class="cv sel" id="cv">
+      <canvas id="c" aria-label="Floor plan"></canvas>
+      <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Fit the floor">Fit</button></div>
+      <div class="key" aria-hidden="true">
+        <span><i style="background:#f9c9c4"></i>Can't be reached</span><span><i style="background:#fbeaa6"></i>No room number</span>
+        <span><i style="background:#f6dcc3"></i>Stairs</span><span><i style="background:#d3e2f3"></i>Elevator</span><span><i style="background:#e3efe0"></i>Hallway</span>
+        <span><i style="background:#2c7a5b"></i>Door added</span><span><i style="background:#b3261e"></i>Way closed</span>
+      </div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <section class="panel box" id="inspect">
+      <h2>Selected space</h2>
+      <p class="empty" id="noSel">Click a space on the plan to name it or change what it is.</p>
+      <form id="selForm" hidden>
+        <div class="field"><label class="lbl" for="rid">Room number</label><input id="rid" maxlength="40" autocomplete="off"></div>
+        <div class="field"><label class="lbl" for="rtype">What it is</label><select id="rtype"></select></div>
+        <p class="meta" id="selMeta"></p>
+        <button class="btn primary" id="saveSel">Save</button>
+      </form>
+    </section>
+    <section class="panel box">
+      <h2>To fix on this floor <span class="count" id="fixN"></span></h2>
+      <ul class="list" id="fix"></ul>
+    </section>
+    <section class="panel box">
+      <h2>Changes <span class="count" id="chN"></span></h2>
+      <ul class="list" id="changes"></ul>
+    </section>
+  </aside>
+</main>
+</div>
+<script>
+(async function(){
+const $=id=>document.getElementById(id);
+const esc=t=>String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const BID=location.pathname.split("/").filter(Boolean).pop();
+const KIND={room:"Room",corridor:"Hallway",lobby:"Lobby or lounge",stairs:"Stairs",elevator:"Elevator",restroom:"Restroom",service:"Service room",mechanical:"Mechanical",janitor:"Janitor",shaft:"Shaft (not walkable)",unknown:"Unknown","outdoor?":"Outside the building",attached:"Part of another room"};
+async function api(path,opt){ const r=await fetch(path,opt); const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||"That didn't work. Try again."); return j; }
+const post=(path,body)=>api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});
+async function gunzip(b64){ const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0)); return new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(); }
+
+let info=null, B=null, lv=0, tool="select", sel=null, pend=null, hover=null, cache=[];
+const view={s:2,ox:0,oy:0};
+const cv=$("cv"), c=$("c"), g=c.getContext("2d");
+$("log").href=`/api/buildings/${BID}/log`; $("preview").href=`/preview/${BID}/`;
+(await api("/api/meta")).types.forEach(t=>{ const o=document.createElement("option"); o.value=t; o.textContent=KIND[t]||t; $("rtype").appendChild(o); });
+
+// ---------- loading ----------
+function banner(text,bad){ $("banner").hidden=!text; $("banner").textContent=text||""; $("banner").className="banner"+(bad?" bad":""); }
+async function loadInfo(){ info=await api(`/api/buildings/${BID}`); header(); return info; }
+async function loadDraft(){
+  const r=await fetch(`/api/buildings/${BID}/draft.json`,{cache:"no-store"});
+  if(!r.ok){ B=null; return; }
+  B=await r.json();
+  cache=B.levels.map(()=>null);
+  if(lv>=B.levels.length) lv=0;
+}
+async function level(i){              // decode a floor the first time it is shown
+  if(cache[i]) return cache[i];
+  const L=B.levels[i], W=B.W, H=B.H;
+  const cost=new Uint8Array(await gunzip(L.cost)), lines=new Int16Array(await gunzip(L.lines));
+  const off=document.createElement("canvas"); off.width=W; off.height=H;
+  const og=off.getContext("2d"), im=og.createImageData(W,H), d=im.data;
+  for(let k=0;k<W*H;k++){ const v=cost[k]; if(!v) continue; const o=k*4;
+    if(v===127){ d[o]=224; d[o+1]=238; d[o+2]=220; } else { d[o]=253; d[o+1]=254; d[o+2]=252; } d[o+3]=255; }
+  og.putImageData(im,0,0);
+  const lp=new Path2D();
+  for(let k=0;k<lines.length;k+=4){ lp.moveTo(lines[k]/4,lines[k+1]/4); lp.lineTo(lines[k+2]/4,lines[k+3]/4); }
+  const all=L.spaces.concat(L.extra||[]);
+  all.forEach(s=>{ const p=new Path2D(); for(let k=0;k<s.p.length;k+=2){ k?p.lineTo(s.p[k],s.p[k+1]):p.moveTo(s.p[k],s.p[k+1]); } p.closePath(); s.path=p; });
+  const stops=new Map();           // "x,y" of a stair or elevator stop -> {up, down}
+  B.shafts.forEach(sh=>sh.stops.forEach((st,k)=>{ if(st[0]!==i) return; const e=stops.get(st[1]+","+st[2])||{up:false,down:false,kind:sh.kind};
+    if(k+1<sh.stops.length) e.up=true; if(k>0) e.down=true; stops.set(st[1]+","+st[2],e); }));
+  return cache[i]={off,lp,all,stops};
+}
+const L=()=>B.levels[lv];
+const toPt=(x,y)=>[x*L().tf.s+L().tf.tx, y*L().tf.s+L().tf.ty];
+const toCell=(li,p)=>{ const t=B.levels[li].tf; return [(p[0]-t.tx)/t.s,(p[1]-t.ty)/t.s]; };
+const liOfPage=p=>B.levels.findIndex(x=>x.page===p);
+
+// ---------- header ----------
+function header(){
+  $("name").textContent=info.name; document.title=`${info.name}: review`;
+  const working=info.busy||info.status==="parsing"||info.status==="building";
+  const S={parsing:["Parsing","work"],building:["Joining floors","work"],review:["Draft","" ],failed:["Needs attention","bad"]}[info.status]||[info.status,""];
+  $("status").textContent=working&&info.status==="review"?"Waiting to rebuild":S[0]; $("status").className="chip "+(working?"work":S[1]);
+  $("pub").hidden=!info.published_version; $("pub").textContent=`Published v${info.published_version}`;
+  $("stat").innerHTML=info.rooms?`<b>${info.routable}</b> of ${info.rooms} rooms routable`:"";
+  const n=info.pending_edits;
+  $("rebuild").textContent=n?`Rebuild to apply ${n} change${n>1?"s":""}`:"Rebuild";
+  $("rebuild").className="btn"+(n?" primary":""); $("publish").className="btn"+(n?"":" primary");
+  $("rebuild").disabled=working; $("publish").disabled=working||info.status!=="review";
+  if(working){
+    const done=info.floors.filter(f=>f.status==="parsed").length;
+    const parsing=info.status==="parsing"||(info.job&&info.job.kind==="parse");
+    banner(parsing?(info.job&&info.job.pages&&info.job.pages.length<info.pages?`Parsing ${info.job.pages.length===1?"this floor":info.job.pages.length+" floors"} again. This takes one to three minutes a page.`:`Parsing pages: ${done} of ${info.pages} done. This takes one to three minutes a page.`):"Rebuilding the draft with your changes…");
+  }else if(info.status==="failed") banner(info.message||"The last build failed. Open the build report for details.",true);
+  else banner("");
+}
+let poll=null, reloadWhenIdle=false;
+function watch(){            // while the worker is busy, check back; reload the draft when it finishes
+  clearTimeout(poll);
+  poll=setTimeout(async()=>{
+    try{ await loadInfo(); }catch(e){}
+    if(busy()) return watch();
+    if(reloadWhenIdle||!B){ reloadWhenIdle=false; const keep=lv, dim=B&&[B.W,B.H].join(); await loadDraft();
+      if(B){ lv=Math.min(keep,B.levels.length-1); await show(dim!==[B.W,B.H].join()); } }       // keep the view unless the plan's frame moved
+  },1500);
+}
+
+// ---------- things to fix ----------
+function problems(i){
+  const Lv=B.levels[i], out=[], sc=Lv.scale||{};
+  const dismissed=info.edits.filter(e=>e.op==="dismiss"&&e.page===Lv.page).map(e=>({k:e.data.kind,c:toCell(i,e.data.at)}));
+  const add=(kind,text,at,sp)=>{ const a=at||[0,0]; if(dismissed.some(d=>d.k===kind&&Math.hypot(d.c[0]-a[0],d.c[1]-a[1])<6)) return; out.push({kind,text,at,sp,i}); };
+  info.edits.filter(e=>e.applied===false&&(e.page===Lv.page||(e.op==="link"&&(e.data.a.page===Lv.page||e.data.b.page===Lv.page)))).forEach(e=>
+    add("edit",`A change didn't apply: ${e.note||"no space at that point"}`,toCell(i,e.op==="link"?(e.data.a.page===Lv.page?e.data.a.at:e.data.b.at):(e.data.at||e.data.a))));
+  if(!sc.stated) add("scale","The scale was estimated from door widths. Check it with Set scale.");
+  else if(sc.area_rooms>=8&&(sc.area_ratio<0.8||sc.area_ratio>1.12)) add("scale",`Rooms measure ${sc.area_ratio.toFixed(2)}× their printed area. Check the scale with Set scale.`);
+  if(i>0&&Lv.stats.align!=null&&Lv.stats.align<0.6) add("align",`Only ${Math.round(Lv.stats.align*100)}% of walls line up with ${B.levels[i-1].name.toLowerCase()}. Stair links between them may be missing.`);
+  const stops=new Set(); B.shafts.forEach(sh=>sh.stops.forEach(st=>{ if(st[0]===i) stops.add(st[1]+","+st[2]); }));
+  const cut=new Map();          // rooms cut off together are one thing to fix, not one each
+  Lv.spaces.concat(Lv.extra||[]).forEach(s=>{
+    if(s.t==="stairs"&&!(s.a&&stops.has(s.a[0]+","+s.a[1]))&&B.levels.length>1) add("stair",`${s.id||"A stairwell"} isn't linked to another floor`,s.l,s);
+    else if(s.id&&!s.ok&&s.t!=="shaft"&&s.t!=="attached"){ const k=s.g>0?s.g:"x"+s.id; if(!cut.has(k)) cut.set(k,[]); cut.get(k).push(s); }
+    else if(!s.id&&(s.t==="unknown"||s.t==="room")&&s.sq>=60) add("unlabeled",`A space of ${s.sq} sq ft has no room number`+(s.bad?` (read as “${s.bad}”)`:""),s.l,s);
+  });
+  [...cut.values()].sort((a,b)=>b.length-a.length).forEach(m=>{
+    const hall=m.find(s=>s.t==="corridor"||s.t==="lobby")||m[0];
+    if(m.length>=4) add("cutoff",`${m.length} rooms are cut off from the rest of the building (${m.slice(0,3).map(s=>s.id).join(", ")}…). Link their stairwell to another floor, or add the missing door.`,hall.l,hall);
+    else m.forEach(s=>add("unreachable",`${s.id} can't be reached`,s.l,s));
+  });
+  (Lv.issues||[]).forEach(q=>{
+    const m=/^Read '(.+)' as (\S+);/.exec(q.m); if(m&&m[1]===m[2]) return;          // both readings agree after clean-up: nothing to check
+    add(q.k==="check_label"?"label":"area",q.m,q.at); });
+  return out;
+}
+function renderFix(){
+  const list=problems(lv);
+  $("fixN").textContent=list.length?`(${list.length})`:"";
+  $("fix").innerHTML=list.length?list.map((p,k)=>`<li><button class="go t" data-k="${k}">${esc(p.text)}</button><button class="btn small" data-ok="${k}" title="Hide this: it's fine as it is">Fine as is</button></li>`).join(""):`<li class="empty">Nothing flagged on this floor.</li>`;
+  $("fix").onclick=async e=>{
+    const go=e.target.closest("[data-k]"), ok=e.target.closest("[data-ok]");
+    if(go){ const p=list[+go.dataset.k]; if(p.kind==="scale") setTool("scale"); if(p.at){ centre(p.at,p.sp?6:5); if(p.sp){ setTool("select"); select(p.sp); } } }
+    if(ok){ const p=list[+ok.dataset.ok], a=p.at||[0,0]; await post(`/api/buildings/${BID}/edits`,{op:"dismiss",page:L().page,at:toPt(a[0],a[1]),kind:p.kind}); await loadInfo(); renderFix(); renderChanges(); tabs(); }
+  };
+}
+function describe(e){
+  const Fl=p=>{ const i=liOfPage(p); return i<0?`Page ${p}`:B.levels[i].name; }, fl=p=>Fl(p).toLowerCase();
+  if(e.op==="label") return `${Fl(e.page)}: ${e.data.id?`named ${e.data.id}`:"number cleared"} · ${(KIND[e.data.type]||e.data.type).toLowerCase()}`;
+  if(e.op==="door") return `${Fl(e.page)}: door added`;
+  if(e.op==="wall") return `${Fl(e.page)}: way closed`;
+  if(e.op==="link") return `${e.data.kind==="elevator"?"Elevator":"Stairs"} linked: ${fl(e.data.a.page)} and ${fl(e.data.b.page)}`;
+  return `${Fl(e.page)}: marked fine`;
+}
+function renderChanges(){
+  const ed=info.edits.slice().reverse();
+  $("chN").textContent=ed.length?`(${ed.length})`:"";
+  $("changes").innerHTML=ed.length?ed.map(e=>{
+    const st=e.op==="dismiss"?"":e.applied===null?`<span class="chip work">not built yet</span>`:e.applied?"":`<span class="chip bad">didn't apply</span>`;
+    return `<li><button class="go t" data-e="${e.id}">${esc(describe(e))} ${st}</button><button class="btn small" data-rm="${e.id}">Undo</button></li>`; }).join(""):`<li class="empty">No changes yet.</li>`;
+  $("changes").onclick=async ev=>{
+    const rm=ev.target.closest("[data-rm]"), go=ev.target.closest("[data-e]");
+    if(rm){ await api(`/api/buildings/${BID}/edits/${rm.dataset.rm}`,{method:"DELETE"}); await loadInfo(); renderChanges(); renderFix(); tabs(); draw(); }
+    else if(go){ const e=info.edits.find(x=>x.id==go.dataset.e); const pg=e.op==="link"?e.data.a.page:e.page, i=liOfPage(pg); if(i<0) return;
+      if(i!==lv){ lv=i; await show(false); } centre(toCell(i,e.op==="link"?e.data.a.at:(e.data.at||e.data.a)),5); }
+  };
+}
+function tabs(){
+  const el=$("tabs"); el.querySelectorAll("button").forEach(b=>b.remove());
+  B.levels.forEach((Lv,i)=>{ const b=document.createElement("button"); b.textContent=Lv.key; b.title=Lv.name; b.setAttribute("aria-pressed",i===lv);
+    const n=problems(i).length; if(n) b.insertAdjacentHTML("beforeend",`<span class="n">${n}</span>`);
+    b.onclick=async()=>{ lv=i; sel=null; if(pend&&tool!=="link") pend=null; await show(); }; el.appendChild(b); });
+}
+
+// ---------- drawing ----------
+function size(){ const r=cv.getBoundingClientRect(), d=window.devicePixelRatio||1; c.width=Math.round(r.width*d); c.height=Math.round(r.height*d); return [r.width,r.height,d]; }
+function fit(){
+  const C=cache[lv]; if(!C) return; let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  L().spaces.forEach(s=>{ for(let k=0;k<s.p.length;k+=2){ x0=Math.min(x0,s.p[k]); x1=Math.max(x1,s.p[k]); y0=Math.min(y0,s.p[k+1]); y1=Math.max(y1,s.p[k+1]); } });
+  if(x0>x1){ x0=0;y0=0;x1=B.W;y1=B.H; }
+  const r=cv.getBoundingClientRect(); view.s=Math.max(.3,Math.min((r.width-40)/(x1-x0),(r.height-70)/(y1-y0),14));
+  view.ox=r.width/2-(x0+x1)/2*view.s; view.oy=r.height/2-(y0+y1)/2*view.s; draw();
+}
+function centre(at,s){ const r=cv.getBoundingClientRect(); view.s=Math.max(view.s,s); view.ox=r.width/2-at[0]*view.s; view.oy=r.height/2-at[1]*view.s; draw(); }
+const FILL={stairs:"#f6dcc3",elevator:"#d3e2f3",corridor:"#e3efe0",lobby:"#e3efe0"};
+function draw(){
+  const C=cache[lv]; if(!C) return;
+  const [w,h,d]=size(), Lv=L();
+  g.setTransform(d,0,0,d,0,0); g.fillStyle="#e9ece7"; g.fillRect(0,0,w,h);
+  g.setTransform(view.s*d,0,0,view.s*d,view.ox*d,view.oy*d);
+  g.imageSmoothingEnabled=false; g.drawImage(C.off,0,0);
+  C.all.forEach(s=>{
+    let f=FILL[s.t]||null;
+    if(s.id&&!s.ok&&s.t!=="shaft"&&s.t!=="attached") f="#f9c9c4";
+    else if(!s.id&&(s.t==="unknown"||s.t==="room")&&s.sq>=60) f="#fbeaa6";
+    if(f){ g.fillStyle=f; g.globalAlpha=.85; g.fill(s.path); g.globalAlpha=1; }
+  });
+  g.strokeStyle="#3b4741"; g.lineWidth=Math.max(.6/view.s,.12); g.stroke(C.lp);
+  if(view.s>1.2){ g.fillStyle="#7d8c84"; const dr=Lv.doors||[]; for(let k=0;k<dr.length;k+=2){ g.beginPath(); g.arc(dr[k],dr[k+1],1.1,0,7); g.fill(); } }
+  C.all.forEach(s=>{ if(s.lk){ g.strokeStyle="#bf5700"; g.lineWidth=2/view.s; g.setLineDash([5/view.s,4/view.s]); g.stroke(s.path); g.setLineDash([]); } });
+  if(hover&&hover!==sel&&tool!=="door"&&tool!=="wall"&&tool!=="scale"){ g.strokeStyle="rgba(191,87,0,.55)"; g.lineWidth=2/view.s; g.stroke(hover.path); }
+  if(sel){ g.strokeStyle="#bf5700"; g.lineWidth=3.2/view.s; g.stroke(sel.path); }
+  // changes made here
+  info.edits.forEach(e=>{
+    if((e.op==="door"||e.op==="wall")&&e.page===Lv.page){ const a=toCell(lv,e.data.a), b=toCell(lv,e.data.b);
+      g.strokeStyle=e.op==="door"?"#2c7a5b":"#b3261e"; g.lineWidth=Math.max(3/view.s,1.4); g.lineCap="round"; g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.stroke(); g.lineCap="butt"; }
+    if(e.op==="link") [e.data.a,e.data.b].forEach(end=>{ if(end.page===Lv.page){ const p=toCell(lv,end.at); g.strokeStyle="#6b3fa0"; g.lineWidth=2.4/view.s; g.beginPath(); g.arc(p[0],p[1],7/view.s+2,0,7); g.stroke(); } });
+  });
+  // screen-space marks and text
+  g.setTransform(d,0,0,d,0,0);
+  const sx=x=>x*view.s+view.ox, sy=y=>y*view.s+view.oy;
+  C.all.forEach(s=>{
+    if(s.a){ const st=C.stops.get(s.a[0]+","+s.a[1]); if(st&&view.s>.9){ const x=sx(s.a[0]), y=sy(s.a[1]);
+      g.fillStyle=st.kind==="elevator"?"#2f5f96":"#a04a00"; g.beginPath(); g.arc(x,y,8,0,7); g.fill();
+      g.fillStyle="#fff"; g.font="700 10px Arial"; g.textAlign="center"; g.textBaseline="middle"; g.fillText((st.up?"↑":"")+(st.down?"↓":""),x,y+.5); } }
+  });
+  if(view.s>=2.1){ g.font=`${Math.min(12,4+view.s*1.6)}px ui-monospace,Menlo,Consolas,monospace`; g.textAlign="center"; g.textBaseline="middle";
+    C.all.forEach(s=>{ if(!s.id) return; const x=sx(s.l[0]), y=sy(s.l[1]); if(x<-40||y<-10||x>w+40||y>h+10) return;
+      const tw=g.measureText(s.id).width; g.fillStyle="rgba(255,255,255,.82)"; g.fillRect(x-tw/2-2,y-7,tw+4,14); g.fillStyle="#17211c"; g.fillText(s.id,x,y); }); }
+  if(pend&&pend.li===lv){
+    const a=pend.cell; g.fillStyle=g.strokeStyle=tool==="wall"?"#b3261e":tool==="door"?"#2c7a5b":"#6b3fa0";
+    if(pend.b||(mouse&&tool!=="link")){ const b=pend.b||mouse; g.lineWidth=3; g.setLineDash(pend.b?[]:[6,5]); g.beginPath(); g.moveTo(sx(a[0]),sy(a[1])); g.lineTo(sx(b[0]),sy(b[1])); g.stroke(); g.setLineDash([]);
+      if(pend.b){ g.beginPath(); g.arc(sx(b[0]),sy(b[1]),5,0,7); g.fill(); } }
+    g.beginPath(); g.arc(sx(a[0]),sy(a[1]),5,0,7); g.fill();
+  }
+}
+function spaceAt(x,y){ const C=cache[lv]; let best=null;
+  C.all.forEach(s=>{ if(g.isPointInPath(s.path,x,y)&&(!best||s.sq<best.sq)) best=s; }); return best; }
+// isPointInPath uses the current transform, so test in an untransformed context
+const hit=(x,y)=>{ g.save(); g.setTransform(1,0,0,1,0,0); const s=spaceAt(x,y); g.restore(); return s; };
+
+// ---------- tools ----------
+const HINT={select:"Click a space to name it or change what it is.",
+  door:"Click on one side of the wall, then on the other side. A way through opens between the two points.",
+  wall:"Click on one side of the opening, then on the other, across the way you want closed.",
+  link:"Click a stairwell or elevator on this floor.",
+  scale:"Click two points whose real distance you know, such as the two ends of a long wall."};
+function setTool(t){ tool=t; pend=null; mouse=null; document.querySelectorAll("#tools button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.tool===t)); cv.classList.toggle("sel",t==="select"); hint(); draw(); }
+function hint(html){ $("hint").innerHTML=html||esc(HINT[tool]); }
+$("tools").onclick=e=>{ const b=e.target.closest("[data-tool]"); if(b) setTool(b.dataset.tool); };
+function select(s){
+  sel=s; $("noSel").hidden=!!s; $("selForm").hidden=!s;
+  if(s){ $("rid").value=s.id||""; $("rtype").value=KIND[s.t]&&[...$("rtype").options].some(o=>o.value===s.t)?s.t:"unknown";
+    const bits=[`${s.sq} sq ft`, s.ok?"reachable":(s.id?"can't be reached yet":"not on the route network")];
+    if(s.inf) bits.push("number taken from the floor above or below"); if(s.lk) bits.push("already corrected by hand"); if(s.bad) bits.push(`label read as “${s.bad}”`);
+    $("selMeta").textContent=bits.join(" · "); }
+  draw();
+}
+$("selForm").onsubmit=async e=>{
+  e.preventDefault(); if(!sel) return;
+  const at=sel.clickAt||insidePoint(sel);
+  await save({op:"label",page:L().page,at:toPt(at[0],at[1]),id:$("rid").value.trim(),type:$("rtype").value});
+  hint("Saved. Rebuild to see it on the plan.");
+};
+function insidePoint(s){          // a point inside the outline: the label spot if it is inside, else search the outline's box
+  if(hit(s.l[0],s.l[1])===s) return s.l;
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; for(let k=0;k<s.p.length;k+=2){ x0=Math.min(x0,s.p[k]); x1=Math.max(x1,s.p[k]); y0=Math.min(y0,s.p[k+1]); y1=Math.max(y1,s.p[k+1]); }
+  for(let n=1;n<=12;n++) for(let a=1;a<n;a++) for(let b=1;b<n;b++){ const x=x0+(x1-x0)*a/n, y=y0+(y1-y0)*b/n; if(hit(x,y)===s) return [x,y]; }
+  return s.l;
+}
+async function save(body){
+  try{ await post(`/api/buildings/${BID}/edits`,body); }catch(err){ banner(err.message,true); return false; }
+  await loadInfo(); renderChanges(); renderFix(); tabs(); draw(); return true;
+}
+async function click(x,y){
+  const s=hit(x,y);
+  if(tool==="select"){ if(s) s.clickAt=[x,y]; select(s); return; }
+  if(tool==="door"||tool==="wall"){
+    if(!pend||pend.li!==lv){ pend={li:lv,cell:[x,y]}; hint("Now click the other side."); draw(); return; }
+    const a=pend.cell; pend=null;
+    if(Math.hypot(a[0]-x,a[1]-y)<1){ hint("Those two points are in the same spot. Click two different points."); draw(); return; }
+    if(await save({op:tool,page:L().page,a:toPt(a[0],a[1]),b:toPt(x,y)})) hint(tool==="door"?"Door added. Rebuild to apply it, or add another.":"Way closed. Rebuild to apply it, or close another.");
+    return;
+  }
+  if(tool==="link"){
+    if(!s){ hint("Click inside a stairwell or elevator."); return; }
+    if(!pend){ pend={li:lv,cell:[x,y],pt:toPt(x,y),page:L().page,kind:s.t==="elevator"?"elevator":"stairs"};
+      hint(`Linking from ${esc(L().name.toLowerCase())}: <select id="lkind" aria-label="Kind of link"><option value="stairs">Stairs</option><option value="elevator">Elevator</option></select> Now open the floor above or below and click the same one there. <button class="btn small" id="lcancel">Cancel</button>`);
+      $("lkind").value=pend.kind; $("lkind").onchange=()=>pend.kind=$("lkind").value; $("lcancel").onclick=()=>setTool("link"); draw(); return; }
+    if(pend.li===lv){ hint("That's the same floor. Open the floor above or below and click the same stairwell or elevator there. <button class=\"btn small\" id=\"lcancel\">Cancel</button>"); $("lcancel").onclick=()=>setTool("link"); return; }
+    if(pend.kind==="stairs"&&Math.abs(pend.li-lv)!==1){ hint("Stairs link one floor at a time. Open the floor directly above or below. <button class=\"btn small\" id=\"lcancel\">Cancel</button>"); $("lcancel").onclick=()=>setTool("link"); return; }
+    const body={op:"link",kind:pend.kind,a:{page:pend.page,at:pend.pt},b:{page:L().page,at:toPt(x,y)}}; pend=null;
+    if(await save(body)) hint("Linked. Rebuild to apply it, or link another.");
+    return;
+  }
+  if(tool==="scale"){
+    if(!pend||pend.li!==lv||pend.b){ pend={li:lv,cell:[x,y]}; hint("Now click the second point."); draw(); return; }
+    pend.b=[x,y];
+    const cur=Math.hypot(pend.b[0]-pend.cell[0],pend.b[1]-pend.cell[1])*B.cell_ft;
+    hint(`At the current scale that is ${cur.toFixed(1)} ft. Real distance: <input id="feet" type="number" min="1" step="0.1" aria-label="Distance in feet"> ft <button class="btn small primary" id="sgo">Apply and parse this floor again</button> <button class="btn small" id="scancel">Cancel</button>`);
+    $("scancel").onclick=()=>setTool("scale");
+    $("sgo").onclick=async()=>{ const feet=parseFloat($("feet").value); if(!(feet>0)){ $("feet").focus(); return; }
+      const a=toPt(pend.cell[0],pend.cell[1]), b=toPt(pend.b[0],pend.b[1]);
+      try{ await post(`/api/buildings/${BID}/floors/${L().page}/scale`,{a,b,feet}); }catch(err){ banner(err.message,true); return; }
+      setTool("select"); reloadWhenIdle=true; await loadInfo(); watch(); };
+    draw();
+  }
+}
+
+// ---------- pointer: drag to pan, pinch or wheel to zoom, click to act ----------
+let mouse=null; const ptrs=new Map(); let moved=0, pinch=0;
+const pos=e=>{ const r=c.getBoundingClientRect(); return [e.clientX-r.left,e.clientY-r.top]; };
+const cell=p=>[(p[0]-view.ox)/view.s,(p[1]-view.oy)/view.s];
+function zoomAt(p,f){ const s=Math.max(.3,Math.min(view.s*f,24)); view.ox=p[0]-(p[0]-view.ox)*s/view.s; view.oy=p[1]-(p[1]-view.oy)*s/view.s; view.s=s; draw(); }
+c.addEventListener("pointerdown",e=>{ c.setPointerCapture(e.pointerId); ptrs.set(e.pointerId,pos(e)); moved=0; if(ptrs.size===2){ const [a,b]=[...ptrs.values()]; pinch=Math.hypot(a[0]-b[0],a[1]-b[1]); } });
+c.addEventListener("pointermove",e=>{
+  const p=pos(e), was=ptrs.get(e.pointerId);
+  if(was){
+    if(ptrs.size===1){ view.ox+=p[0]-was[0]; view.oy+=p[1]-was[1]; moved+=Math.abs(p[0]-was[0])+Math.abs(p[1]-was[1]); ptrs.set(e.pointerId,p); draw(); }
+    else{ ptrs.set(e.pointerId,p); const [a,b]=[...ptrs.values()], dd=Math.hypot(a[0]-b[0],a[1]-b[1]); if(pinch>0) zoomAt([(a[0]+b[0])/2,(a[1]+b[1])/2],dd/pinch); pinch=dd; moved=99; }
+    return;
+  }
+  mouse=cell(p); const h=tool==="select"||tool==="link"?hit(mouse[0],mouse[1]):null;
+  if(h!==hover||pend){ hover=h; draw(); }
+});
+c.addEventListener("pointerup",e=>{ const p=pos(e), was=ptrs.has(e.pointerId); ptrs.delete(e.pointerId); pinch=0; if(was&&moved<6&&ptrs.size===0&&!busy()){ const q=cell(p); click(q[0],q[1]); } });
+c.addEventListener("pointercancel",e=>{ ptrs.delete(e.pointerId); pinch=0; });
+c.addEventListener("wheel",e=>{ e.preventDefault(); zoomAt(pos(e),Math.exp(-e.deltaY*0.0015)); },{passive:false});
+$("zin").onclick=()=>{ const r=cv.getBoundingClientRect(); zoomAt([r.width/2,r.height/2],1.4); };
+$("zout").onclick=()=>{ const r=cv.getBoundingClientRect(); zoomAt([r.width/2,r.height/2],1/1.4); };
+$("zfit").onclick=fit;
+addEventListener("keydown",e=>{ if(e.key==="Escape"&&pend) setTool(tool); });
+addEventListener("resize",draw);
+const busy=()=>info.busy||info.status==="parsing"||info.status==="building";
+
+// ---------- actions ----------
+$("rebuild").onclick=async()=>{ try{ await post(`/api/buildings/${BID}/rebuild`); }catch(err){ banner(err.message,true); return; } reloadWhenIdle=true; await loadInfo(); watch(); };
+$("publish").onclick=async()=>{
+  const b=$("publish");
+  if(!b.dataset.armed){ b.dataset.armed="1"; b.textContent=info.pending_edits?"Publish without the unbuilt changes?":`Publish ${info.routable} routable rooms?`; setTimeout(()=>{ delete b.dataset.armed; b.textContent="Publish"; },4500); return; }
+  delete b.dataset.armed; b.textContent="Publish";
+  try{ const r=await post(`/api/buildings/${BID}/publish`); await loadInfo(); banner(`Published version ${r.version}: ${r.routable} of ${r.rooms} rooms can be routed to. It is now live in navigation.`); }
+  catch(err){ banner(err.message,true); }
+};
+
+async function show(refit=true){
+  if(!B){ $("app").hidden=true; return; }
+  $("app").hidden=false;
+  await level(lv); tabs(); renderFix(); renderChanges(); select(null); hint();
+  if(tool==="link"&&pend){ hint(pend.li===lv?"Now open the floor above or below and click the same stairwell or elevator there. <button class=\"btn small\" id=\"lcancel\">Cancel</button>":`Linking from ${esc(B.levels[pend.li].name.toLowerCase())}. Click the same ${pend.kind==="elevator"?"elevator":"stairwell"} on this floor. <button class="btn small" id="lcancel">Cancel</button>`); $("lcancel").onclick=()=>setTool("link"); }
+  if(refit) fit(); else draw();
+}
+
+try{ await loadInfo(); }catch(err){ $("name").textContent="Building not found"; banner(err.message,true); return; }
+await loadDraft();
+await show();
+if(busy()||!B){ reloadWhenIdle=true; watch(); }
+// test hook
+window.__ed={get B(){return B;},get info(){return info;},get lv(){return lv;},view,click,setTool,problems,fit,centre,goto:async i=>{ lv=i; await show(); }};
+})();
+</script>
+</body>
+</html>

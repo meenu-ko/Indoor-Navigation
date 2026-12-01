@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Duren Wayfinder</title>
+<title>Residence Hall Wayfinder</title>
 <style>
 /* Layout: route controls and directions in a left rail; the floor plan with a floor switcher and a stacked building view on the right. Palette follows Longhorn Wayfinder. */
 :root{
@@ -34,6 +34,9 @@ header.top{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-
 .logo{width:38px;height:38px;border-radius:11px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;flex:none}
 .brand h1{font-size:1.25rem;line-height:1.1;margin:0;letter-spacing:-.01em}
 .brand p{margin:2px 0 0;color:var(--muted);font-size:13px}
+.pick{display:flex;flex-direction:column;gap:3px;min-width:min(280px,100%)}
+.pick[hidden]{display:none}
+.pick select{font-family:inherit}
 .facts{display:flex;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--muted)}
 .facts span{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 10px}
 .facts b{color:var(--ink)}
@@ -124,8 +127,9 @@ th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute
 <header class="top">
   <div class="brand">
     <div class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></div>
-    <div><h1>Duren Wayfinder</h1><p>Room-to-room directions for Almetris Duren Hall, generated from the floorplan PDF</p></div>
+    <div><h1 id="h1">Wayfinder</h1><p id="sub">Room-to-room directions, generated from the floorplan PDF</p></div>
   </div>
+  <label class="pick" id="pick" hidden><span class="lbl">Building</span><select id="bld" aria-label="Building"></select></label>
   <div class="facts" id="facts"></div>
 </header>
 
@@ -208,9 +212,28 @@ async function unpack(b64,T){
   const buf=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   return new T(buf);
 }
+// buildings.json lists what build_building.py has written; the part after # in the address picks one
+let LIST=[];
+try{ LIST=await (await fetch("buildings.json")).json(); }catch(e){}
+const HASH=decodeURIComponent(location.hash.slice(1)).split(":");      // #building or #building:room
+let want=HASH[0];
+if(!want){ try{ want=sessionStorage.getItem("wayfinder-building")||""; }catch(e){} }   // in case the address loses its # on reload
+const cur=LIST.find(b=>b.id===want)||LIST[0];
 try{
-  B=await (await fetch("building.json")).json();
-}catch(e){ $("load").textContent="The building map file didn't load. Reload the page to try again."; return; }
+  if(!cur&&location.pathname.startsWith("/view")) throw new Error("nothing published");
+  const r=await fetch(cur?cur.id+".json":"building.json"); if(!r.ok) throw new Error("not found");
+  B=await r.json();
+}catch(e){ $("load").textContent=!cur&&location.pathname.startsWith("/view")?"No building is published yet. Open a building's Review and fix page and press Publish.":"The building map file didn't load. Reload the page to try again."; return; }
+$("h1").textContent=B.name; $("sub").textContent="Room-to-room directions, generated from the floorplan PDF";
+if(LIST.length>1){
+  LIST.forEach(b=>{ const o=document.createElement("option"); o.value=b.id; o.textContent=`${b.name} · ${b.floors} floors`; $("bld").appendChild(o); });
+  $("bld").value=cur.id; $("pick").hidden=false;
+  $("bld").onchange=()=>{ try{ sessionStorage.setItem("wayfinder-building",$("bld").value); }catch(e){} location.hash=$("bld").value; location.reload(); };
+}
+if(location.pathname.startsWith("/view")||location.pathname.startsWith("/preview")){      // served by the Wayfinder service: a way back
+  const a=document.createElement("a"); a.href=location.pathname.startsWith("/preview")?"/edit/"+location.pathname.split("/")[2]:"/"; a.textContent=location.pathname.startsWith("/preview")?"← Back to review":"← Buildings";
+  a.style.cssText="color:var(--muted);text-decoration:none;font-size:14px;order:-1;flex-basis:100%"; document.querySelector("header.top").prepend(a);
+}
 const W=B.W,H=B.H,N=W*H,NL=B.levels.length,FT=B.cell_ft,SQ2=Math.SQRT2;
 const COST=new Uint8Array(NL*N), PATHS=[];
 try{
@@ -237,6 +260,7 @@ function fill(sel){
   });
 }
 fill($("from")); fill($("to"));
+const IDS=new Set(); B.levels.forEach(L=>L.spaces.forEach(s=>{ if(s.id)IDS.add(s.id); }));
 
 // ---------- vertical links ----------
 // extra edges: node -> [target, cost, shaftIndex]; elevator cars are extra nodes after the grid
@@ -269,12 +293,13 @@ const carXY=new Map();
 B.shafts.forEach((s,si)=>{ if(s.kind==="elevator") s.stops.forEach(p=>carXY.set(carNode(si,p[0]),[p[1],p[2]])); });
 
 // ---------- A* over all floors ----------
-const G=new Float32Array(NT),Fs=new Float32Array(NT),FROM=new Int32Array(NT),ST=new Uint8Array(NT);
-let heap=new Int32Array(1<<21),hs=0;
-function push(i){ if(hs>=heap.length){const n=new Int32Array(heap.length*2);n.set(heap);heap=n;}
-  let k=hs++; const f=Fs[i]; while(k>0){const p=(k-1)>>1; if(Fs[heap[p]]<=f)break; heap[k]=heap[p]; k=p;} heap[k]=i; }
-function pop(){ const top=heap[0], last=heap[--hs]; if(hs>0){ const f=Fs[last]; let k=0;
-  for(;;){ let l=2*k+1; if(l>=hs)break; const r=l+1, m=(r<hs&&Fs[heap[r]]<Fs[heap[l]])?r:l; if(Fs[heap[m]]>=f)break; heap[k]=heap[m]; k=m; } heap[k]=last; } return top; }
+// FROM holds the step that reached a cell (0-7 = which neighbour, 8 = a stair or elevator link kept in XFROM)
+const G=new Float32Array(NT),FROM=new Uint8Array(NT),ST=new Uint8Array(NT),XFROM=new Map();
+let heap=new Int32Array(1<<20),heapF=new Float32Array(1<<20),hs=0;     // open list: cell and its priority side by side
+function push(i,f){ if(hs>=heap.length){const n=new Int32Array(heap.length*2);n.set(heap);heap=n;const m=new Float32Array(heapF.length*2);m.set(heapF);heapF=m;}
+  let k=hs++; while(k>0){const p=(k-1)>>1; if(heapF[p]<=f)break; heap[k]=heap[p]; heapF[k]=heapF[p]; k=p;} heap[k]=i; heapF[k]=f; }
+function pop(){ const top=heap[0], last=heap[--hs], f=heapF[hs]; if(hs>0){ let k=0;
+  for(;;){ let l=2*k+1; if(l>=hs)break; const r=l+1, m=(r<hs&&heapF[r]<heapF[l])?r:l; if(heapF[m]>=f)break; heap[k]=heap[m]; heapF[k]=heapF[m]; k=m; } heap[k]=last; heapF[k]=f; } return top; }
 const DX=[1,-1,0,0,1,1,-1,-1],DY=[0,0,1,-1,1,-1,1,-1],DM=[1,1,1,1,SQ2,SQ2,SQ2,SQ2];
 const OUT=127, OUT_COST=2;   // outdoors costs double: go outside only when it saves a real detour
 let FREE=new Set();           // cells of the start and destination rooms: no private-space penalty there
@@ -283,7 +308,7 @@ function astar(s,t,EX,noOut){
   const tr=t%N, tx=tr%W, ty=(tr/W)|0;
   const hxy=(x,y)=>{const a=Math.abs(x-tx),b=Math.abs(y-ty);return a+b+(SQ2-2)*Math.min(a,b);};
   const hn=i=>{ if(i>=NL*N){const p=carXY.get(i);return p?hxy(p[0],p[1]):0;} const r=i%N; return hxy(r%W,(r/W)|0); };
-  G[s]=0; FROM[s]=-1; Fs[s]=hn(s); push(s);
+  G[s]=0; FROM[s]=255; XFROM.clear(); push(s,hn(s));
   while(hs){
     const u=pop(); if(ST[u]===2)continue; ST[u]=2; if(u===t)break;
     const gu=G[u];
@@ -295,14 +320,14 @@ function astar(s,t,EX,noOut){
         if(k>=4&&(!COST[base+uy*W+vx]||!COST[base+vy*W+ux]))continue;
         if(cv===OUT&&noOut)continue;
         const c=cv===OUT?OUT_COST:(cv&127)/10*(((cv&128)&&!FREE.has(v))?4:1), ng=gu+DM[k]*c;
-        if(ng<G[v]){G[v]=ng;FROM[v]=u;Fs[v]=ng+hxy(vx,vy);ST[v]=1;push(v);}
+        if(ng<G[v]){G[v]=ng;FROM[v]=k;ST[v]=1;push(v,ng+hxy(vx,vy));}
       }
     }
     const ex=EX.get(u);
-    if(ex) for(const [v,c] of ex){ const ng=gu+c; if(ng<G[v]){G[v]=ng;FROM[v]=u;Fs[v]=ng+hn(v);ST[v]=1;push(v);} }
+    if(ex) for(const [v,c] of ex){ const ng=gu+c; if(ng<G[v]){G[v]=ng;FROM[v]=8;XFROM.set(v,u);ST[v]=1;push(v,ng+hn(v));} }
   }
   if(ST[t]!==2)return null;
-  const p=[t]; while(p[p.length-1]!==s)p.push(FROM[p[p.length-1]]); return p.reverse();
+  const p=[t]; let c=t; while(c!==s){ const d=FROM[c]; c=d<8?c-DX[d]-DY[d]*W:XFROM.get(c); p.push(c); } return p.reverse();
 }
 
 // ---------- path clean-up ----------
@@ -382,7 +407,7 @@ function compute(){
     `<li data-i="${i}" class="${s.xfer?"xfer":""}"><span class="ic"><svg width="16" height="16" viewBox="0 0 16 16">${ICON[s.kind]||ICON.start}</svg></span><div><div class="t">${fmt(s.t)}</div><div class="s">${fmt(s.s)}</div></div></li>`).join("");
   walker=0; setLevel(from.lv,true); drawIso(); sync();
 }
-const fmt=t=>t.replace(/\b(\d{4}[A-Z]{0,3})\b/g,'<span class="mono">$1</span>');
+const fmt=t=>t.replace(/\b[A-Z]{0,2}\d{2,5}[A-Z]{0,3}\b(?! ft| s\b| flight)/g,m=>IDS.has(m)?`<span class="mono">${m}</span>`:m);
 function showNone(msg){ ["sDist","sTime","sFloors"].forEach(i=>$(i).textContent="–"); $("why").textContent=msg; $("steps").innerHTML=""; $("where").textContent=""; markLevels(); draw(); drawIso(); }
 function legSteps(p,u0,from,to,next){
   const P=p.P,S=p.S,out=[]; if(P.length<2){ if(to)out.push({kind:"end",lv:p.lv,t:`Arrive at ${to.id}`,s:"",u:u0}); return out; }
@@ -398,7 +423,7 @@ function legSteps(p,u0,from,to,next){
       const side=d>0?"right":"left",at=(S[i]+S[j])/2, sp=spaceAt(p.lv,(P[i][0]+P[j][0])/2,(P[i][1]+P[j][1])/2);
       const verb=ad>150?"Turn around":(ad<60?`Bear ${side}`:`Turn ${side}`);
       const outside=COST[p.lv*N+Math.floor((P[i][1]+P[j][1])/2)*W+Math.floor((P[i][0]+P[j][0])/2)]===OUT;
-      out.push({kind:ad>150?"back":side+(ad<60?"-bear":""),lv:p.lv,t:verb,s:`after ${Math.round((at-last)*FT)} ft${outside?" · outside":sp&&sp.id&&/(HL|EL)$/.test(sp.id)?` · in ${KIND[sp.t].toLowerCase()} ${sp.id}`:""}`,u:u0+at});
+      out.push({kind:ad>150?"back":side+(ad<60?"-bear":""),lv:p.lv,t:verb,s:`after ${Math.round((at-last)*FT)} ft${outside?" · outside":sp&&sp.id&&(sp.t==="corridor"||sp.t==="lobby")?` · in ${KIND[sp.t].toLowerCase()} ${sp.id}`:""}`,u:u0+at});
       last=at;
     }
     i=j+1;
@@ -563,12 +588,14 @@ $("checks").innerHTML=`<li><b>Routable</b> means the room connects to the main n
 <li><b>Outdoors</b>: on ${B.levels.find(L=>L.key===K.ground)?.name||"the ground floor"}, the area around the building is walkable and ${K.exterior_doors} exterior doors are ways in and out. Tick Stay indoors to rule that out.</li>
 <li><b>Openings</b>: ${K.open_boundaries} drawn boundary lines between hallways and lobbies were opened, and ${K.assumed_openings} more openings were assumed where two hallways touch but no door was recognized.</li>
 <li><b>To review</b> counts what the parser flagged for a person to check, such as unlabeled spaces and rooms whose outline doesn't match the printed square footage.</li>`;
-const EXAMPLES=[["Other wing, via outside","1425","1207",false,false],["Same trip, staying indoors","1425","1207",false,true],["Floor 1 to floor 6","1101","6229",false,false],["Step-free to floor 4","2413","4107",true,false],["Basement to floor 5","0101","5315",false,false]];
+const EXAMPLES=B.examples||[];
 EXAMPLES.forEach(([label,a,b,nos,ind])=>{ if(!byId[a]||!byId[b])return; const btn=document.createElement("button"); btn.textContent=label; btn.onclick=()=>{$("from").value=a;$("to").value=b;$("nostairs").checked=!!nos;$("indoors").checked=!!ind;compute();}; $("chips").appendChild(btn); });
 
 // ---------- boot ----------
 colors();
 const first=EXAMPLES.find(e=>byId[e[1]]&&byId[e[2]]); if(first){$("from").value=first[1];$("to").value=first[2];}
+else if(rooms.length>1){ const r=rooms.filter(x=>x.t==="room"); if(r.length>1){$("from").value=r[0].id;$("to").value=r[r.length-1].id;} }
+if(HASH[1]&&byId[HASH[1]]){ $("to").value=HASH[1]; if($("from").value===HASH[1]){ const o=rooms.find(x=>x.id!==HASH[1]); if(o) $("from").value=o.id; } }
 level=byId[$("from").value]?byId[$("from").value].lv:0;
 new ResizeObserver(()=>{resize();}).observe(map);
 new ResizeObserver(()=>{ if(isoSetup())drawIsoRoute(); }).observe(iso);
