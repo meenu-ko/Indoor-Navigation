@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duren Wayfinder</title>
+<style>
+/* Layout: route controls and directions in a left rail; the floor plan with a floor switcher and a stacked building view on the right. Palette follows Longhorn Wayfinder. */
+:root{
+  --bg:#f7f8f5; --panel:#ffffff; --ink:#17211c; --muted:#66756c; --line:#dfe5de; --soft:#eef2ed;
+  --accent:#bf5700; --accent-soft:#fff1e5; --on-accent:#ffffff;
+  --go:#2c7a5b; --paper:#fcfdfb; --plan:#3b4741; --hall:#e3efe0; --shaft:#f6dcc3; --lift:#d3e2f3;
+  --f-body:Arial,Helvetica,sans-serif; --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --r:12px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#121614; --panel:#1b211e; --ink:#e8eee9; --muted:#9aa9a0; --line:#2f3934; --soft:#242c28;
+  --accent:#ff8f45; --accent-soft:#3a2413; --on-accent:#1c0e03;
+  --go:#62c79f; --paper:#161b18; --plan:#aebbb3; --hall:#22302a; --shaft:#4a3524; --lift:#253648; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121614; --panel:#1b211e; --ink:#e8eee9; --muted:#9aa9a0; --line:#2f3934; --soft:#242c28;
+  --accent:#ff8f45; --accent-soft:#3a2413; --on-accent:#1c0e03;
+  --go:#62c79f; --paper:#161b18; --plan:#aebbb3; --hall:#22302a; --shaft:#4a3524; --lift:#253648; color-scheme:dark}
+*{box-sizing:border-box}
+html{font-family:var(--f-body)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--f-body);padding:0 16px 40px}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1400px;margin:0 auto}
+.mono{font-family:var(--f-mono);font-size:.93em}
+
+header.top{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between;padding:18px 0 14px}
+.brand{display:flex;gap:12px;align-items:center}
+.logo{width:38px;height:38px;border-radius:11px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;flex:none}
+.brand h1{font-size:1.25rem;line-height:1.1;margin:0;letter-spacing:-.01em}
+.brand p{margin:2px 0 0;color:var(--muted);font-size:13px}
+.facts{display:flex;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--muted)}
+.facts span{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 10px}
+.facts b{color:var(--ink)}
+
+.layout{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:16px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.rail{padding:16px;display:flex;flex-direction:column;gap:14px}
+.ctl,.dir{display:flex;flex-direction:column;gap:14px;min-width:0}
+.cv{position:relative}
+.lbl{font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.ends{display:grid;grid-template-columns:14px minmax(0,1fr) 34px;gap:8px 10px;align-items:center}
+.dot{width:12px;height:12px;border-radius:50%;justify-self:center}
+.dot.a{border:3px solid var(--go)} .dot.b{background:var(--accent)}
+.field{display:flex;flex-direction:column;gap:3px;min-width:0}
+select{appearance:none;width:100%;background:var(--soft);border:1px solid var(--line);border-radius:9px;padding:9px 30px 9px 11px;font-family:var(--f-mono);font-size:14px;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 16px) 55%,calc(100% - 11px) 55%;background-size:5px 5px;background-repeat:no-repeat}
+.swap{grid-row:1 / span 2;grid-column:3;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--panel);cursor:pointer;display:grid;place-items:center;color:var(--muted)}
+.swap:hover{color:var(--accent);border-color:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:5px 11px;font-size:13px;cursor:pointer}
+.chips button:hover{border-color:var(--accent);color:var(--accent)}
+.opts{display:flex;flex-direction:column;gap:8px;font-size:14px}
+.opts label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.opts input{accent-color:var(--accent);width:16px;height:16px}
+.seg{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.seg .grp{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:2px;background:var(--soft)}
+.seg button{border:0;background:none;border-radius:999px;padding:3px 11px;cursor:pointer;font-size:13px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--panel)}
+.summary{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding-block:11px}
+.summary div{display:flex;flex-direction:column;gap:2px}
+.summary div+div{border-left:1px solid var(--line);padding-left:12px}
+.summary b{font-size:1.3rem;line-height:1;font-variant-numeric:tabular-nums}
+.summary span{font-size:12px;color:var(--muted)}
+.note{font-size:13px;color:var(--muted);margin:0}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;max-height:380px;overflow:auto}
+.steps li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;padding:8px 6px;border-radius:9px;cursor:pointer}
+.steps li:hover{background:var(--soft)}
+.steps li.now{background:var(--accent-soft)}
+.steps .ic{width:30px;height:30px;border-radius:8px;background:var(--soft);display:grid;place-items:center}
+.steps li.now .ic,.steps li.xfer .ic{background:var(--accent);color:var(--on-accent)}
+.steps .t{font-weight:700;line-height:1.25}
+.steps .s{font-size:13px;color:var(--muted)}
+.steps li.fl{cursor:default;padding:10px 6px 2px;grid-template-columns:1fr}
+.steps li.fl:hover{background:none}
+
+.right{display:flex;flex-direction:column;gap:16px;min-width:0}
+.mapwrap{position:relative;overflow:hidden}
+.levels{display:flex;gap:4px;padding:10px 10px 0;flex-wrap:wrap;align-items:center}
+.levels .lbl{margin-right:6px}
+.levels button{position:relative;min-width:40px;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:700;font-family:var(--f-mono)}
+.levels button[aria-pressed="true"]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.levels button.on::after{content:"";position:absolute;right:4px;top:4px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+#map{display:block;width:100%;height:600px;touch-action:none;cursor:grab;background:var(--paper);border-radius:0 0 var(--r) var(--r);margin-top:10px}
+#map.drag{cursor:grabbing}
+.tools{position:absolute;right:10px;top:22px;display:flex;flex-direction:column;gap:6px}
+.tools button{background:var(--panel);border:1px solid var(--line);border-radius:9px;min-width:36px;height:36px;cursor:pointer;font-weight:700;padding:0 9px}
+.tools button:hover{border-color:var(--accent);color:var(--accent)}
+.playbar{position:absolute;left:10px;right:10px;bottom:10px;display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 12px 6px 6px}
+.playbar button{background:var(--accent);color:var(--on-accent);border:0;border-radius:999px;padding:7px 14px;font-weight:700;cursor:pointer;white-space:nowrap}
+.playbar input{flex:1;min-width:0;accent-color:var(--accent)}
+.playbar span{font-size:12px;color:var(--muted);white-space:nowrap}
+.lower{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px}
+.box{padding:14px 16px;min-width:0}
+.box h2{font-size:1rem;margin:0 0 4px}
+.box>p{margin:0 0 10px;color:var(--muted);font-size:13px}
+#iso{display:block;width:100%;height:460px}
+.tblwrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.checks{margin:10px 0 0;padding-left:18px;font-size:13px;color:var(--muted)}
+.checks b{color:var(--ink)}
+#load{padding:60px 20px;text-align:center;color:var(--muted)}
+
+@media (max-width:1050px){.lower{grid-template-columns:1fr}}
+@media (max-width:860px){
+  .layout{display:flex;flex-direction:column}
+  .rail,.right{display:contents}
+  .ctl,.dir{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+  .ctl{order:1}.mapwrap{order:2}.dir{order:3}.lower{order:4}
+  #map{height:460px}.steps{max-height:none}}
+@media (max-width:480px){#map{height:400px}#iso{height:340px}.playbar span{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <div class="brand">
+    <div class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></div>
+    <div><h1>Duren Wayfinder</h1><p>Room-to-room directions for Almetris Duren Hall, generated from the floorplan PDF</p></div>
+  </div>
+  <div class="facts" id="facts"></div>
+</header>
+
+<div id="load">Loading the building map…</div>
+
+<main class="layout" id="app" hidden>
+  <aside class="panel rail" aria-label="Route">
+    <div class="ctl">
+    <div class="ends">
+      <span class="dot a" aria-hidden="true"></span>
+      <div class="field"><label class="lbl" for="from">From</label><select id="from"></select></div>
+      <button class="swap" id="swap" title="Swap start and destination" aria-label="Swap start and destination"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2v12M2 11l3 3 3-3M11 14V2M8 5l3-3 3 3"/></svg></button>
+      <span class="dot b" aria-hidden="true"></span>
+      <div class="field"><label class="lbl" for="to">To</label><select id="to"></select></div>
+    </div>
+    <div>
+      <div class="lbl" style="margin-bottom:6px">Try a route</div>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="opts">
+      <label><input type="checkbox" id="nostairs"> Step-free (elevators only)</label>
+      <label><input type="checkbox" id="indoors"> Stay indoors</label>
+    </div>
+    <div class="seg">Tap a room to set
+      <span class="grp" role="group" aria-label="Map tap sets"><button id="mTo" aria-pressed="true">Destination</button><button id="mFrom" aria-pressed="false">Start</button></span>
+    </div>
+    </div>
+    <div class="dir">
+    <div class="summary" aria-live="polite">
+      <div><b id="sDist">–</b><span>feet walked</span></div>
+      <div><b id="sTime">–</b><span>minutes</span></div>
+      <div><b id="sFloors">–</b><span id="sFloorsL">floor changes</span></div>
+    </div>
+    <p class="note" id="why"></p>
+    <ol class="steps" id="steps" aria-label="Directions"></ol>
+    </div>
+  </aside>
+
+  <section class="right">
+    <div class="panel mapwrap">
+      <div class="levels" id="levels" role="group" aria-label="Floor"><span class="lbl">Floor</span></div>
+      <div class="cv">
+      <canvas id="map" aria-label="Floor plan with route"></canvas>
+      <div class="tools">
+        <button id="zin" aria-label="Zoom in">+</button>
+        <button id="zout" aria-label="Zoom out">−</button>
+        <button id="fit" title="Fit this floor's route">Fit</button>
+      </div>
+      <div class="playbar">
+        <button id="play">Walk route</button>
+        <input type="range" id="prog" min="0" max="1000" value="0" aria-label="Position along route">
+        <span id="where"></span>
+      </div>
+      </div>
+    </div>
+    <div class="lower">
+      <div class="panel box">
+        <h2>Whole building</h2>
+        <p>Every parsed floor stacked, with the route passing between them.</p>
+        <canvas id="iso" aria-label="Stacked view of all floors with the route"></canvas>
+      </div>
+      <div class="panel box">
+        <h2>What the parser found</h2>
+        <p>One run per PDF page, then floors are aligned and linked automatically. Nothing was fixed by hand.</p>
+        <div class="tblwrap"><table id="tbl"></table></div>
+        <ul class="checks" id="checks"></ul>
+      </div>
+    </div>
+  </section>
+</main>
+</div>
+
+<script>
+(async function(){
+const $=id=>document.getElementById(id);
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let B;
+async function unpack(b64,T){
+  const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+  const buf=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  return new T(buf);
+}
+try{
+  B=await (await fetch("building.json")).json();
+}catch(e){ $("load").textContent="The building map file didn't load. Reload the page to try again."; return; }
+const W=B.W,H=B.H,N=W*H,NL=B.levels.length,FT=B.cell_ft,SQ2=Math.SQRT2;
+const COST=new Uint8Array(NL*N), PATHS=[];
+try{
+  for(let l=0;l<NL;l++){
+    COST.set(await unpack(B.levels[l].cost,Uint8Array),l*N);
+    const q=await unpack(B.levels[l].lines,Int16Array), p=new Path2D();
+    for(let i=0;i<q.length;i+=4){p.moveTo(q[i]/4,q[i+1]/4);p.lineTo(q[i+2]/4,q[i+3]/4);}
+    PATHS.push(p);
+  }
+}catch(e){ $("load").textContent="This browser couldn't unpack the map. Try a current version of Chrome, Safari or Firefox."; return; }
+$("load").hidden=true; $("app").hidden=false;
+
+// ---------- rooms ----------
+const KIND={room:"Room",corridor:"Hallway",lobby:"Lobby",stairs:"Stairs",elevator:"Elevator",restroom:"Restroom",service:"Service",janitor:"Janitor",mechanical:"Mechanical",unknown:"Space"};
+const rooms=[], byId={};
+B.levels.forEach((L,l)=>L.spaces.forEach(s=>{ s.lv=l; if(s.id&&s.ok&&s.a&&s.t!=="elevator"&&!byId[s.id]){rooms.push(s);byId[s.id]=s;} }));
+function fill(sel){
+  sel.innerHTML="";
+  B.levels.forEach((L,l)=>{
+    const rs=rooms.filter(r=>r.lv===l).sort((a,b)=>a.id.localeCompare(b.id)); if(!rs.length)return;
+    const og=document.createElement("optgroup"); og.label=L.name;
+    rs.forEach(r=>{const o=document.createElement("option");o.value=r.id;o.textContent=r.id+(r.t!=="room"?" · "+(KIND[r.t]||"Space"):"")+(r.inf?" *":"");og.appendChild(o);});
+    sel.appendChild(og);
+  });
+}
+fill($("from")); fill($("to"));
+
+// ---------- vertical links ----------
+// extra edges: node -> [target, cost, shaftIndex]; elevator cars are extra nodes after the grid
+const STAIR=120, LIFT_WAIT=170, LIFT_FLOOR=24, LIFT_OUT=16;      // in half-foot cells of walking
+const lifts=B.shafts.map((s,i)=>s.kind==="elevator"?i:-1).filter(i=>i>=0);
+const NT=NL*N+lifts.length*NL;
+const carNode=(si,l)=>NL*N+lifts.indexOf(si)*NL+l;
+const node=(l,x,y)=>l*N+y*W+x;
+function buildExtras(noStairs){
+  const EX=new Map(), add=(a,b,c,s)=>{ if(!EX.has(a))EX.set(a,[]); EX.get(a).push([b,c,s]); };
+  B.shafts.forEach((s,si)=>{
+    const st=s.stops;
+    if(s.kind==="stairs"){
+      if(noStairs)return;
+      for(let i=0;i+1<st.length;i++) if(st[i+1][0]-st[i][0]===1){
+        const a=node(st[i][0],st[i][1],st[i][2]), b=node(st[i+1][0],st[i+1][1],st[i+1][2]);
+        add(a,b,STAIR,si); add(b,a,STAIR,si);
+      }
+    }else{
+      st.forEach((p,i)=>{
+        const g=node(p[0],p[1],p[2]), c=carNode(si,p[0]);
+        add(g,c,LIFT_WAIT,si); add(c,g,LIFT_OUT,si);
+        if(i+1<st.length){ const c2=carNode(si,st[i+1][0]), d=(st[i+1][0]-p[0])*LIFT_FLOOR; add(c,c2,d,si); add(c2,c,d,si); }
+      });
+    }
+  });
+  return EX;
+}
+const carXY=new Map();
+B.shafts.forEach((s,si)=>{ if(s.kind==="elevator") s.stops.forEach(p=>carXY.set(carNode(si,p[0]),[p[1],p[2]])); });
+
+// ---------- A* over all floors ----------
+const G=new Float32Array(NT),Fs=new Float32Array(NT),FROM=new Int32Array(NT),ST=new Uint8Array(NT);
+let heap=new Int32Array(1<<21),hs=0;
+function push(i){ if(hs>=heap.length){const n=new Int32Array(heap.length*2);n.set(heap);heap=n;}
+  let k=hs++; const f=Fs[i]; while(k>0){const p=(k-1)>>1; if(Fs[heap[p]]<=f)break; heap[k]=heap[p]; k=p;} heap[k]=i; }
+function pop(){ const top=heap[0], last=heap[--hs]; if(hs>0){ const f=Fs[last]; let k=0;
+  for(;;){ let l=2*k+1; if(l>=hs)break; const r=l+1, m=(r<hs&&Fs[heap[r]]<Fs[heap[l]])?r:l; if(Fs[heap[m]]>=f)break; heap[k]=heap[m]; k=m; } heap[k]=last; } return top; }
+const DX=[1,-1,0,0,1,1,-1,-1],DY=[0,0,1,-1,1,-1,1,-1],DM=[1,1,1,1,SQ2,SQ2,SQ2,SQ2];
+const OUT=127, OUT_COST=2;   // outdoors costs double: go outside only when it saves a real detour
+let FREE=new Set();           // cells of the start and destination rooms: no private-space penalty there
+function astar(s,t,EX,noOut){
+  G.fill(Infinity); ST.fill(0); hs=0;
+  const tr=t%N, tx=tr%W, ty=(tr/W)|0;
+  const hxy=(x,y)=>{const a=Math.abs(x-tx),b=Math.abs(y-ty);return a+b+(SQ2-2)*Math.min(a,b);};
+  const hn=i=>{ if(i>=NL*N){const p=carXY.get(i);return p?hxy(p[0],p[1]):0;} const r=i%N; return hxy(r%W,(r/W)|0); };
+  G[s]=0; FROM[s]=-1; Fs[s]=hn(s); push(s);
+  while(hs){
+    const u=pop(); if(ST[u]===2)continue; ST[u]=2; if(u===t)break;
+    const gu=G[u];
+    if(u<NL*N){
+      const base=u-(u%N), r=u%N, ux=r%W, uy=(r/W)|0;
+      for(let k=0;k<8;k++){
+        const vx=ux+DX[k],vy=uy+DY[k]; if(vx<0||vy<0||vx>=W||vy>=H)continue;
+        const v=base+vy*W+vx, cv=COST[v]; if(!cv)continue;
+        if(k>=4&&(!COST[base+uy*W+vx]||!COST[base+vy*W+ux]))continue;
+        if(cv===OUT&&noOut)continue;
+        const c=cv===OUT?OUT_COST:(cv&127)/10*(((cv&128)&&!FREE.has(v))?4:1), ng=gu+DM[k]*c;
+        if(ng<G[v]){G[v]=ng;FROM[v]=u;Fs[v]=ng+hxy(vx,vy);ST[v]=1;push(v);}
+      }
+    }
+    const ex=EX.get(u);
+    if(ex) for(const [v,c] of ex){ const ng=gu+c; if(ng<G[v]){G[v]=ng;FROM[v]=u;Fs[v]=ng+hn(v);ST[v]=1;push(v);} }
+  }
+  if(ST[t]!==2)return null;
+  const p=[t]; while(p[p.length-1]!==s)p.push(FROM[p[p.length-1]]); return p.reverse();
+}
+
+// ---------- path clean-up ----------
+function clearCell(l,x,y){const c=COST[l*N+y*W+x]&127;return c&&(c<=20||c===OUT);}
+function los(l,a,b){ const n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])*2);
+  for(let s=1;s<n;s++){ if(!clearCell(l,Math.round(a[0]+(b[0]-a[0])*s/n),Math.round(a[1]+(b[1]-a[1])*s/n)))return false; } return true; }
+function smooth(l,p){ const out=[p[0]]; let i=0;
+  while(i<p.length-1){ let j=i+1; for(let k=i+2;k<p.length;k++){ if(los(l,p[i],p[k]))j=k; else if(k-j>40)break; } out.push(p[j]); i=j; }
+  return out.map(c=>[c[0]+.5,c[1]+.5]); }
+function rdp(P,eps){ if(P.length<3)return P; const a=P[0],b=P[P.length-1]; let md=0,mi=0; const L=Math.hypot(b[0]-a[0],b[1]-a[1])||1;
+  for(let i=1;i<P.length-1;i++){const d=Math.abs((b[0]-a[0])*(a[1]-P[i][1])-(a[0]-P[i][0])*(b[1]-a[1]))/L; if(d>md){md=d;mi=i;}}
+  if(md<eps)return [a,b]; return rdp(P.slice(0,mi+1),eps).slice(0,-1).concat(rdp(P.slice(mi),eps)); }
+function inPoly(p,x,y){ let c=false; for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){ const xi=p[i],yi=p[i+1],xj=p[j],yj=p[j+1];
+  if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c; } return c; }
+function spaceAt(l,x,y){ let best=null; for(const s of B.levels[l].spaces){ if(inPoly(s.p,x,y)&&(!best||s.sq<best.sq))best=s; } return best; }
+
+// ---------- route ----------
+let R=null, EXcache={};
+const compass=a=>["east","southeast","south","southwest","west","northwest","north","northeast"][Math.round((((a*180/Math.PI)%360)+360)%360/45)%8];
+const lvName=l=>B.levels[l].key==="B"?"the basement":"floor "+B.levels[l].key;
+function compute(){
+  const from=byId[$("from").value], to=byId[$("to").value]; if(!from||!to)return;
+  const noStairs=$("nostairs").checked, noOut=$("indoors").checked, EX=EXcache[noStairs]||(EXcache[noStairs]=buildExtras(noStairs));
+  playing=false; $("play").textContent="Walk route";
+  if(from.id===to.id){ R=null; showNone("Pick two different rooms."); return; }
+  FREE=new Set();
+  for(const sp of [from,to]){ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; for(let i=0;i<sp.p.length;i+=2){x0=Math.min(x0,sp.p[i]);x1=Math.max(x1,sp.p[i]);y0=Math.min(y0,sp.p[i+1]);y1=Math.max(y1,sp.p[i+1]);}
+    for(let y=Math.max(0,y0);y<=Math.min(H-1,y1);y++)for(let x=Math.max(0,x0);x<=Math.min(W-1,x1);x++) if(inPoly(sp.p,x+.5,y+.5))FREE.add(node(sp.lv,x,y)); }
+  const raw=astar(node(from.lv,from.a[0],from.a[1]),node(to.lv,to.a[0],to.a[1]),EX,noOut);
+  if(!raw){ R=null; showNone(noStairs?"No step-free route between these rooms"+(noOut?" that stays indoors.":". An elevator doesn't reach one of them on this map."):(noOut?"No route between these rooms stays indoors. Untick Stay indoors to allow walking outside.":"No route was found between these rooms.")); return; }
+  // split into walking legs and floor changes
+  const parts=[]; let cur=null;
+  for(let i=0;i<raw.length;i++){
+    const n=raw[i];
+    if(n>=NL*N){ cur=null; continue; }
+    const l=(n/N)|0, r=n%N, pt=[r%W,(r/W)|0];
+    if(cur&&cur.lv===l&&raw[i-1]<NL*N&&Math.abs(pt[0]-cur.cells[cur.cells.length-1][0])<=1&&Math.abs(pt[1]-cur.cells[cur.cells.length-1][1])<=1){ cur.cells.push(pt); }
+    else{
+      if(parts.length){ // a floor change happened between the previous leg and this one
+        const prev=parts[parts.length-1]; let si=-1;
+        const ex=EX.get(raw[i-1])||[]; for(const e of ex) if(e[0]===n)si=e[2];
+        if(si<0){ const pe=EX.get(node(prev.lv,...prev.cells[prev.cells.length-1]))||[]; if(pe.length)si=pe[0][2]; }
+        parts.push({xfer:true,shaft:B.shafts[si]||{kind:"stairs",name:"Stairs"},from:prev.lv,to:l});
+      }
+      cur={lv:l,cells:[pt]}; parts.push(cur);
+    }
+  }
+  for(let i=1;i+1<parts.length;){ const a=parts[i-1],m=parts[i],b=parts[i+1];
+    if(a.xfer&&b&&b.xfer&&!m.xfer&&m.cells.length<=2&&a.shaft===b.shaft){ a.to=b.to; parts.splice(i,2); } else i++; }
+  let dist=0,secs=0,changes=0; const tl=[]; const steps=[];
+  const legs=parts.filter(p=>!p.xfer);
+  parts.forEach((p,pi)=>{
+    if(p.xfer){
+      const n=Math.abs(p.to-p.from), up=p.to>p.from, lift=p.shaft.kind==="elevator";
+      secs+=lift?20+3*n:14*n; changes++;
+      const at=tl.length?tl[tl.length-1].u1:0;
+      tl.push({xfer:true,p,u0:at,u1:at+90});
+      steps.push({kind:lift?"lift":(up?"up":"down"),xfer:true,lv:p.from,t:`Take ${p.shaft.name} ${up?"up":"down"} ${n>1?n+" floors ":""}to ${lvName(p.to)}`,s:lift?`about ${20+3*n} s including the wait`:`${n} flight${n>1?"s":""} of stairs`,u:at});
+      return;
+    }
+    const P=p.cells.length>1?rdp(smooth(p.lv,p.cells),1.2):[[p.cells[0][0]+.5,p.cells[0][1]+.5]];
+    const S=[0]; for(let i=1;i<P.length;i++)S.push(S[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));
+    p.P=P; p.S=S; p.len=S[S.length-1]; dist+=p.len; secs+=p.len*FT/4.3;
+    const u0=tl.length?tl[tl.length-1].u1:0; tl.push({p,u0,u1:u0+Math.max(p.len,1)});
+    steps.push({fl:true,lv:p.lv,t:B.levels[p.lv].name});
+    legSteps(p,u0,pi===0?from:null,pi===parts.length-1?to:null,parts[pi+1]).forEach(s=>steps.push(s));
+  });
+  R={from,to,parts,legs,tl,total:tl[tl.length-1].u1,steps,dist,secs,changes};
+  $("sDist").textContent=Math.round(dist*FT).toLocaleString();
+  $("sTime").textContent=(secs/60).toFixed(1);
+  $("sFloors").textContent=changes; $("sFloorsL").textContent=changes===1?"floor change":"floor changes";
+  const cross=legs.filter(l=>l.lv!==from.lv).sort((a,b)=>b.len-a.len)[0];
+  const outFt=Math.round(legs.reduce((a,l)=>a+(l.outLen||0),0)*FT);
+  $("why").textContent = outFt ? `This route walks about ${outFt} ft outside. Paths, fences and planting aren't on the floorplan, so the outdoor part is a best guess.`
+    : from.lv===to.lv&&cross ? `Both rooms are on ${lvName(from.lv)}, but their wings don't connect indoors there, so the route crosses on ${lvName(cross.lv)}.` : "";
+  $("steps").innerHTML=steps.map((s,i)=> s.fl?`<li class="fl"><span class="lbl">${s.t}</span></li>` :
+    `<li data-i="${i}" class="${s.xfer?"xfer":""}"><span class="ic"><svg width="16" height="16" viewBox="0 0 16 16">${ICON[s.kind]||ICON.start}</svg></span><div><div class="t">${fmt(s.t)}</div><div class="s">${fmt(s.s)}</div></div></li>`).join("");
+  walker=0; setLevel(from.lv,true); drawIso(); sync();
+}
+const fmt=t=>t.replace(/\b(\d{4}[A-Z]{0,3})\b/g,'<span class="mono">$1</span>');
+function showNone(msg){ ["sDist","sTime","sFloors"].forEach(i=>$(i).textContent="–"); $("why").textContent=msg; $("steps").innerHTML=""; $("where").textContent=""; markLevels(); draw(); drawIso(); }
+function legSteps(p,u0,from,to,next){
+  const P=p.P,S=p.S,out=[]; if(P.length<2){ if(to)out.push({kind:"end",lv:p.lv,t:`Arrive at ${to.id}`,s:"",u:u0}); return out; }
+  const hd=[]; for(let i=0;i<P.length-1;i++)hd.push(Math.atan2(P[i+1][1]-P[i][1],P[i+1][0]-P[i][0]));
+  const n0=P.length-1, deg=r=>{const d=r*180/Math.PI;return ((d+540)%360)-180;};
+  let i0=1; while(i0<n0&&S[i0]<20)i0++;
+  out.push({kind:"start",lv:p.lv,t:from?`Leave ${from.id}`:`Step out on ${lvName(p.lv)}`,s:`Head ${compass(hd[i0-1])}`,u:u0});
+  let last=0,i=i0;
+  while(i<n0){
+    let j=i; while(j+1<n0&&(S[j+1]-S[j])<10)j++;
+    const d=deg(hd[j]-hd[i-1]),ad=Math.abs(d);
+    if(ad>=35){
+      const side=d>0?"right":"left",at=(S[i]+S[j])/2, sp=spaceAt(p.lv,(P[i][0]+P[j][0])/2,(P[i][1]+P[j][1])/2);
+      const verb=ad>150?"Turn around":(ad<60?`Bear ${side}`:`Turn ${side}`);
+      const outside=COST[p.lv*N+Math.floor((P[i][1]+P[j][1])/2)*W+Math.floor((P[i][0]+P[j][0])/2)]===OUT;
+      out.push({kind:ad>150?"back":side+(ad<60?"-bear":""),lv:p.lv,t:verb,s:`after ${Math.round((at-last)*FT)} ft${outside?" · outside":sp&&sp.id&&/(HL|EL)$/.test(sp.id)?` · in ${KIND[sp.t].toLowerCase()} ${sp.id}`:""}`,u:u0+at});
+      last=at;
+    }
+    i=j+1;
+  }
+  // going outside and coming back in, placed along the leg by cell position
+  const cells=p.cells, isOut=c=>COST[p.lv*N+c[1]*W+c[0]]===OUT; let o0=-1; p.outLen=0;
+  const cum=[0]; for(let q=1;q<cells.length;q++)cum.push(cum[q-1]+Math.hypot(cells[q][0]-cells[q-1][0],cells[q][1]-cells[q-1][1]));
+  const along=ci=>u0+(cum[Math.min(ci,cells.length-1)]/(cum[cells.length-1]||1))*p.len;
+  for(let ci=0;ci<=cells.length;ci++){ const o=ci<cells.length&&isOut(cells[ci]);
+    if(o&&o0<0){ o0=ci; const sp=ci?spaceAt(p.lv,cells[Math.max(0,ci-6)][0]+.5,cells[Math.max(0,ci-6)][1]+.5):null;
+      out.push({kind:"exit",lv:p.lv,t:"Go outside",s:sp&&sp.id?`through the exterior door from ${sp.id}`:"through the exterior door",u:along(ci)}); }
+    else if(!o&&o0>=0){ let d=0; for(let q=o0+1;q<ci;q++)d+=Math.hypot(cells[q][0]-cells[q-1][0],cells[q][1]-cells[q-1][1]); p.outLen+=d;
+      if(ci<cells.length){ const j=Math.min(cells.length-1,ci+6), sp=spaceAt(p.lv,cells[j][0]+.5,cells[j][1]+.5);
+        out.push({kind:"enter",lv:p.lv,t:"Go back inside",s:`after about ${Math.round(d*FT)} ft outdoors${sp&&sp.id?` · into ${sp.id}`:""}`,u:along(ci)}); }
+      o0=-1; } }
+  out.sort((a,b)=>a.u-b.u);
+  const rest=Math.round((S[n0]-last)*FT);
+  if(to){ const ex=P[n0][0]-P[n0-1][0],ey=P[n0][1]-P[n0-1][1],cx=to.l[0]-P[n0-1][0],cy=to.l[1]-P[n0-1][1],cr=ex*cy-ey*cx;
+    const side=Math.abs(cr)<0.25*Math.hypot(ex,ey)*Math.hypot(cx,cy)?"straight ahead":(cr>0?"on your right":"on your left");
+    out.push({kind:"end",lv:p.lv,t:`Arrive at ${to.id}`,s:`after ${rest} ft · ${side}`,u:u0+S[n0]}); }
+  else if(next&&next.xfer){ out.push({kind:"dot",lv:p.lv,t:`Reach ${next.shaft.name}`,s:`after ${rest} ft`,u:u0+S[n0]-1}); }
+  return out;
+}
+const ICON={
+  start:'<circle cx="8" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/>',
+  exit:'<path d="M9 2H3v12h6M7 8h7M11 5l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  enter:'<path d="M7 2h6v12H7M2 8h7M6 5l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  dot:'<circle cx="8" cy="8" r="3" fill="currentColor"/>',
+  end:'<path d="M8 15s5-4.6 5-8.5A5 5 0 0 0 3 6.5C3 10.4 8 15 8 15z" fill="currentColor"/>',
+  left:'<path d="M12 14V8a3 3 0 0 0-3-3H3M6 2L3 5l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  right:'<path d="M4 14V8a3 3 0 0 1 3-3h6M10 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  "left-bear":'<path d="M11 14V9L5 3M5 8V3h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  "right-bear":'<path d="M5 14V9l6-6M6 3h5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  back:'<path d="M11 14V6a3 3 0 0 0-6 0v4M2 8l3 3 3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  up:'<path d="M2 14h3v-3h3V8h3V5h3M10 2h4v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  down:'<path d="M2 3h3v3h3v3h3v3h3M10 14h4v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  lift:'<rect x="3" y="2" width="10" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 7l2-2 2 2M6 9.5l2 2 2-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
+};
+
+// ---------- walker ----------
+let walker=0, playing=false;
+function posAt(u){ if(!R)return null; u=Math.max(0,Math.min(R.total,u)); let seg=R.tl[R.tl.length-1]; for(const s of R.tl){ if(u<=s.u1){seg=s;break;} }
+  if(seg.xfer){ const prev=R.tl[R.tl.indexOf(seg)-1].p, f=(u-seg.u0)/(seg.u1-seg.u0), e=prev.P[prev.P.length-1];
+    return {lv:f<.5?seg.p.from:seg.p.to,x:e[0],y:e[1],a:0,xfer:seg.p,f,z:seg.p.from+(seg.p.to-seg.p.from)*f}; }
+  const p=seg.p,s=Math.min(p.len,u-seg.u0); if(p.P.length<2)return {lv:p.lv,x:p.P[0][0],y:p.P[0][1],a:0,z:p.lv,s};
+  let i=1; while(i<p.S.length-1&&p.S[i]<s)i++; const t=(s-p.S[i-1])/Math.max(1e-6,p.S[i]-p.S[i-1]),a=p.P[i-1],b=p.P[i];
+  return {lv:p.lv,x:a[0]+(b[0]-a[0])*t,y:a[1]+(b[1]-a[1])*t,a:Math.atan2(b[1]-a[1],b[0]-a[0]),z:p.lv,leg:p,s}; }
+function sync(){
+  if(!R)return; const w=posAt(walker);
+  $("prog").value=Math.round(walker/R.total*1000);
+  if(w.lv!==level)setLevel(w.lv,true);
+  $("where").textContent=w.xfer?`${w.xfer.shaft.name} → ${B.levels[w.xfer.to].key}`:B.levels[w.lv].name;
+  let idx=-1; R.steps.forEach((s,i)=>{ if(!s.fl&&s.u<=walker+.5)idx=i; });
+  document.querySelectorAll("#steps li[data-i]").forEach(li=>li.classList.toggle("now",+li.dataset.i===idx));
+  draw(); drawIsoRoute();
+}
+$("prog").oninput=e=>{ if(!R)return; walker=e.target.value/1000*R.total; sync(); };
+$("play").onclick=()=>{ if(!R)return; if(walker>=R.total-.5)walker=0; playing=!playing; $("play").textContent=playing?"Pause":"Walk route"; };
+$("steps").addEventListener("click",e=>{ const li=e.target.closest("li[data-i]"); if(!li||!R)return; const s=R.steps[+li.dataset.i]; walker=Math.min(R.total,s.u+(s.xfer?1:0)); playing=false; $("play").textContent="Walk route"; sync(); setLevel(s.lv,true); });
+
+// ---------- map ----------
+const map=$("map"),ctx=map.getContext("2d"); let vw=0,vh=0,dpr=1,view={s:1,ox:0,oy:0},level=1,C={};
+function colors(){ C={paper:css("--paper"),plan:css("--plan"),hall:css("--hall"),shaft:css("--shaft"),lift:css("--lift"),accent:css("--accent"),soft:css("--accent-soft"),go:css("--go"),panel:css("--panel"),ink:css("--ink"),muted:css("--muted"),line:css("--line")}; }
+function bounds(l){ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; for(const s of B.levels[l].spaces){ for(let i=0;i<s.p.length;i+=2){x0=Math.min(x0,s.p[i]);x1=Math.max(x1,s.p[i]);y0=Math.min(y0,s.p[i+1]);y1=Math.max(y1,s.p[i+1]);} } return [x0,y0,x1,y1]; }
+const LB=B.levels.map((_,l)=>bounds(l));
+function fitBox(x0,y0,x1,y1,pad){ const s=Math.min((vw-pad*2)/Math.max(1,x1-x0),(vh-pad*2-50)/Math.max(1,y1-y0)); view.s=Math.min(Math.max(s,.3),14); view.ox=vw/2-(x0+x1)/2*view.s; view.oy=(vh-50)/2-(y0+y1)/2*view.s; draw(); }
+function fitLevel(){ const leg=R&&R.legs.filter(p=>p.lv===level);
+  if(leg&&leg.length){ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; leg.forEach(p=>p.P.forEach(([x,y])=>{x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}));
+    [R.from,R.to].forEach(r=>{ if(r.lv===level){x0=Math.min(x0,r.l[0]);y0=Math.min(y0,r.l[1]);x1=Math.max(x1,r.l[0]);y1=Math.max(y1,r.l[1]);} });
+    fitBox(x0-50,y0-50,x1+50,y1+50,30); }
+  else fitBox(...LB[level],24); }
+function setLevel(l,fit,quiet){ level=l; markLevels(); if(fit)fitLevel(); else if(!quiet)draw(); }
+function markLevels(){ const on=new Set(R?R.legs.map(p=>p.lv):[]); document.querySelectorAll("#levels button").forEach(b=>{ const l=+b.dataset.l; b.setAttribute("aria-pressed",l===level); b.classList.toggle("on",on.has(l)); }); }
+B.levels.forEach((L,l)=>{ const b=document.createElement("button"); b.textContent=L.key; b.dataset.l=l; b.title=L.name; b.onclick=()=>{playing=false;$("play").textContent="Walk route";setLevel(l,true);}; $("levels").appendChild(b); });
+function poly(p){ ctx.beginPath(); ctx.moveTo(p[0],p[1]); for(let i=2;i<p.length;i+=2)ctx.lineTo(p[i],p[i+1]); ctx.closePath(); }
+function draw(){
+  if(!vw)return; const L=B.levels[level];
+  ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle=C.paper; ctx.fillRect(0,0,map.width,map.height);
+  ctx.setTransform(dpr*view.s,0,0,dpr*view.s,dpr*view.ox,dpr*view.oy);
+  const px=1/view.s;
+  for(const s of L.spaces){ let f=null;
+    if(R&&s===R.to)f=C.soft; else if(R&&s===R.from)f=C.hall;
+    else if(s.t==="corridor"||s.t==="lobby")f=C.hall; else if(s.t==="stairs")f=C.shaft; else if(s.t==="elevator")f=C.lift;
+    if(f){ctx.fillStyle=f;poly(s.p);ctx.fill();} }
+  if(R){ [[R.to,C.accent],[R.from,C.go]].forEach(([s,c])=>{ if(s.lv===level){ctx.strokeStyle=c;ctx.lineWidth=2.5*px;poly(s.p);ctx.stroke();} }); }
+  ctx.strokeStyle=C.plan; ctx.lineWidth=Math.max(.9*px,.12); ctx.stroke(PATHS[level]);
+  // room numbers
+  const fs=Math.min(2.6,13*px); if(fs*view.s>=7.5){ ctx.font=`${fs}px ui-monospace,Menlo,Consolas,monospace`; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillStyle=C.muted;
+    for(const s of L.spaces){ if(s.id&&!(R&&(s===R.to||s===R.from)))ctx.fillText(s.id,s.l[0],s.l[1]); } }
+  if(R){
+    ctx.lineJoin="round"; ctx.lineCap="round";
+    for(const p of R.legs){ if(p.lv!==level||p.P.length<2)continue;
+      ctx.strokeStyle=C.panel; ctx.lineWidth=9*px; line(p.P); ctx.strokeStyle=C.accent; ctx.lineWidth=5*px; line(p.P); }
+    R.parts.forEach((p,i)=>{ if(!p.xfer)return; const prev=R.parts[i-1],nxt=R.parts[i+1];
+      if(p.from===level){ const e=prev.P[prev.P.length-1]; badge(e[0],e[1],(p.to>p.from?"↑ ":"↓ ")+B.levels[p.to].key,px); }
+      if(p.to===level){ const e=nxt.P[0]; badge(e[0],e[1],"from "+B.levels[p.from].key,px,true); } });
+    if(R.from.lv===level){ ctx.fillStyle=C.panel; ctx.strokeStyle=C.go; ctx.lineWidth=3.5*px; ctx.beginPath(); ctx.arc(R.from.a[0]+.5,R.from.a[1]+.5,7*px,0,7); ctx.fill(); ctx.stroke(); tag(R.from.id,R.from.a[0]+.5,R.from.a[1]+.5,C.go,px,14); }
+    if(R.to.lv===level){ pin(R.to.a[0]+.5,R.to.a[1]+.5,px); tag(R.to.id,R.to.a[0]+.5,R.to.a[1]+.5,C.accent,px,-48); }
+    const w=posAt(walker); if(w&&w.lv===level&&(walker>0||playing)){ ctx.fillStyle=C.accent; ctx.globalAlpha=.25; ctx.beginPath(); ctx.arc(w.x,w.y,15*px,0,7); ctx.fill(); ctx.globalAlpha=1;
+      ctx.strokeStyle=C.panel; ctx.lineWidth=3*px; ctx.beginPath(); ctx.arc(w.x,w.y,6.5*px,0,7); ctx.fill(); ctx.stroke(); }
+  }
+}
+function line(P){ ctx.beginPath(); ctx.moveTo(P[0][0],P[0][1]); for(let i=1;i<P.length;i++)ctx.lineTo(P[i][0],P[i][1]); ctx.stroke(); }
+function rr(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function tag(t,x,y,col,px,dy){ ctx.save(); ctx.translate(x,y); ctx.scale(px,px); ctx.font="600 12px ui-monospace,Menlo,Consolas,monospace"; const w=ctx.measureText(t).width+12; ctx.fillStyle=col; rr(-w/2,dy,w,20,5); ctx.fill(); ctx.fillStyle=C.panel; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(t,0,dy+10.5); ctx.restore(); }
+function badge(x,y,t,px,quiet){ ctx.save(); ctx.translate(x,y); ctx.scale(px,px); ctx.font="700 12px Arial,Helvetica,sans-serif"; const w=ctx.measureText(t).width+16; ctx.fillStyle=quiet?C.panel:C.accent; ctx.strokeStyle=C.accent; ctx.lineWidth=2; rr(-w/2,-11,w,22,11); ctx.fill(); ctx.stroke(); ctx.fillStyle=quiet?C.accent:C.panel; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(t,0,.5); ctx.restore(); }
+function pin(x,y,px){ ctx.save(); ctx.translate(x,y); ctx.scale(px,px); ctx.fillStyle=C.accent; ctx.strokeStyle=C.panel; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(0,0); ctx.bezierCurveTo(-3,-6,-10,-11,-10,-18); ctx.arc(0,-18,10,Math.PI,0); ctx.bezierCurveTo(10,-11,3,-6,0,0); ctx.fill(); ctx.stroke(); ctx.fillStyle=C.panel; ctx.beginPath(); ctx.arc(0,-18,3.5,0,7); ctx.fill(); ctx.restore(); }
+function resize(){ dpr=Math.min(2,window.devicePixelRatio||1); const w=map.clientWidth,h=map.clientHeight; if(!w)return; const first=!vw; vw=w;vh=h; map.width=vw*dpr; map.height=vh*dpr; if(first)fitLevel(); else draw(); }
+function zoomAt(f,sx,sy){ const ns=Math.min(Math.max(view.s*f,.3),16); f=ns/view.s; view.ox=sx-(sx-view.ox)*f; view.oy=sy-(sy-view.oy)*f; view.s=ns; draw(); }
+map.addEventListener("wheel",e=>{e.preventDefault(); const r=map.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY*0.0015),e.clientX-r.left,e.clientY-r.top);},{passive:false});
+const ptrs=new Map(); let down=null,pinch=null;
+map.addEventListener("pointerdown",e=>{ map.setPointerCapture(e.pointerId); ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY}); if(ptrs.size===1)down={t:performance.now(),moved:0}; else{down=null; const [a,b]=[...ptrs.values()]; pinch={d:Math.hypot(a.x-b.x,a.y-b.y)};} map.classList.add("drag"); });
+map.addEventListener("pointermove",e=>{ const p=ptrs.get(e.pointerId); if(!p)return; const dx=e.clientX-p.x,dy=e.clientY-p.y; p.x=e.clientX;p.y=e.clientY;
+  if(ptrs.size===1){ view.ox+=dx; view.oy+=dy; if(down)down.moved+=Math.abs(dx)+Math.abs(dy); draw(); }
+  else if(ptrs.size===2&&pinch){ const [a,b]=[...ptrs.values()],d=Math.hypot(a.x-b.x,a.y-b.y),r=map.getBoundingClientRect(); zoomAt(d/pinch.d,(a.x+b.x)/2-r.left,(a.y+b.y)/2-r.top); pinch.d=d; } });
+function up(e){ if(down&&ptrs.size===1&&down.moved<6&&performance.now()-down.t<600){ const r=map.getBoundingClientRect(); tap((e.clientX-r.left-view.ox)/view.s,(e.clientY-r.top-view.oy)/view.s); } ptrs.delete(e.pointerId); if(ptrs.size<2)pinch=null; if(!ptrs.size){down=null;map.classList.remove("drag");} }
+map.addEventListener("pointerup",up); map.addEventListener("pointercancel",up);
+let tapMode="to";
+function tap(x,y){ const s=spaceAt(level,x,y); if(!s||!s.id||!byId[s.id]||byId[s.id]!==s)return; $(tapMode).value=s.id; compute(); }
+$("mTo").onclick=()=>{tapMode="to";$("mTo").setAttribute("aria-pressed","true");$("mFrom").setAttribute("aria-pressed","false");};
+$("mFrom").onclick=()=>{tapMode="from";$("mFrom").setAttribute("aria-pressed","true");$("mTo").setAttribute("aria-pressed","false");};
+$("zin").onclick=()=>zoomAt(1.4,vw/2,vh/2); $("zout").onclick=()=>zoomAt(1/1.4,vw/2,vh/2); $("fit").onclick=fitLevel;
+$("from").onchange=compute; $("to").onchange=compute; $("nostairs").onchange=compute; $("indoors").onchange=compute;
+$("swap").onclick=()=>{const a=$("from").value;$("from").value=$("to").value;$("to").value=a;compute();};
+
+// ---------- stacked building view ----------
+const iso=$("iso"),ictx=iso.getContext("2d"); let isoBg=null,isoT=null;
+function isoSetup(){ const w=iso.clientWidth,h=iso.clientHeight; if(!w)return false; iso.width=w*dpr; iso.height=h*dpr;
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; LB.forEach(b=>{ if(b[0]<1e8){x0=Math.min(x0,b[0]);y0=Math.min(y0,b[1]);x1=Math.max(x1,b[2]);y1=Math.max(y1,b[3]);} });
+  const th=-0.5,c=Math.cos(th),s=Math.sin(th),sq=.5, pr=(x,y)=>[x*c-y*s,(x*s+y*c)*sq];
+  const cs=[pr(x0,y0),pr(x1,y0),pr(x1,y1),pr(x0,y1)], mnx=Math.min(...cs.map(p=>p[0])),mxx=Math.max(...cs.map(p=>p[0])),mny=Math.min(...cs.map(p=>p[1])),mxy=Math.max(...cs.map(p=>p[1]));
+  const gapFrac=.2, sc=Math.min((w-70)/(mxx-mnx),(h-16)/((mxy-mny)*(1+gapFrac*(NL-1)))), gap=(mxy-mny)*sc*gapFrac;
+  isoT={c,s,sq,sc,gap,ex:35-mnx*sc+(w-70-(mxx-mnx)*sc)/2,ey:h-8-mxy*sc};
+  isoBg=document.createElement("canvas"); isoBg.width=iso.width; isoBg.height=iso.height; const g=isoBg.getContext("2d");
+  for(let l=0;l<NL;l++){ setIso(g,l); g.fillStyle=C.hall; g.globalAlpha=.55;
+    for(const sp of B.levels[l].spaces){ if(sp.sq<8)continue; g.beginPath(); g.moveTo(sp.p[0],sp.p[1]); for(let i=2;i<sp.p.length;i+=2)g.lineTo(sp.p[i],sp.p[i+1]); g.closePath(); g.fill(); }
+    g.globalAlpha=.5; g.strokeStyle=C.plan; g.lineWidth=.6/isoT.sc; g.stroke(PATHS[l]); g.globalAlpha=1;
+    g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle=C.muted; g.font="700 11px ui-monospace,Menlo,monospace"; g.textBaseline="middle"; const p=isoPt(l,LB[l][0]<1e8?LB[l][0]:x0,LB[l][0]<1e8?LB[l][3]:y1); g.fillText(B.levels[l].key,6,p[1]); }
+  return true; }
+function setIso(g,l){ const T=isoT; g.setTransform(dpr*T.sc*T.c,dpr*T.sc*T.s*T.sq,-dpr*T.sc*T.s,dpr*T.sc*T.c*T.sq,dpr*T.ex,dpr*(T.ey-l*T.gap)); }
+function isoPt(z,x,y){ const T=isoT; return [T.ex+T.sc*(x*T.c-y*T.s),T.ey-z*T.gap+T.sc*(x*T.s+y*T.c)*T.sq]; }
+function drawIso(){ if(!isoSetup())return; drawIsoRoute(); }
+function drawIsoRoute(){ if(!isoBg)return; ictx.setTransform(1,0,0,1,0,0); ictx.clearRect(0,0,iso.width,iso.height); ictx.drawImage(isoBg,0,0); if(!R)return;
+  ictx.setTransform(dpr,0,0,dpr,0,0); ictx.lineJoin="round"; ictx.lineCap="round";
+  const pts=[]; R.parts.forEach((p,i)=>{ if(p.xfer)return; p.P.forEach(q=>pts.push(isoPt(p.lv,q[0],q[1]))); });
+  [[C.panel,5],[C.accent,2.5]].forEach(([c,w])=>{ ictx.strokeStyle=c; ictx.lineWidth=w; ictx.beginPath(); pts.forEach((p,i)=>i?ictx.lineTo(p[0],p[1]):ictx.moveTo(p[0],p[1])); ictx.stroke(); });
+  const a=isoPt(R.from.lv,R.from.a[0],R.from.a[1]), b=isoPt(R.to.lv,R.to.a[0],R.to.a[1]);
+  ictx.fillStyle=C.panel; ictx.strokeStyle=C.go; ictx.lineWidth=3; ictx.beginPath(); ictx.arc(a[0],a[1],5,0,7); ictx.fill(); ictx.stroke();
+  ictx.fillStyle=C.accent; ictx.strokeStyle=C.panel; ictx.lineWidth=2; ictx.beginPath(); ictx.arc(b[0],b[1],6,0,7); ictx.fill(); ictx.stroke();
+  const w=posAt(walker); if(w&&(walker>0||playing)){ const p=isoPt(w.z,w.x,w.y); ictx.fillStyle=C.ink; ictx.strokeStyle=C.panel; ictx.lineWidth=2; ictx.beginPath(); ictx.arc(p[0],p[1],4.5,0,7); ictx.fill(); ictx.stroke(); }
+}
+
+// ---------- facts, table, examples ----------
+const tot=B.levels.reduce((a,L)=>({rooms:a.rooms+L.stats.rooms,doors:a.doors+L.stats.doors,filled:a.filled+L.stats.filled,reach:a.reach+L.stats.reachable}),{rooms:0,doors:0,filled:0,reach:0});
+$("facts").innerHTML=`<span><b>${NL}</b> floors</span><span><b>${tot.rooms}</b> labeled spaces</span><span><b>${tot.doors.toLocaleString()}</b> doors</span><span><b>${B.shafts.filter(s=>s.kind==="elevator").length}</b> elevators · <b>${B.checks.stair_links}</b> stair links between floors</span>`;
+$("tbl").innerHTML="<tr><th>Floor</th><th>Labeled</th><th>Routable</th><th>Filled in</th><th>Doors</th><th>To review</th></tr>"+B.levels.map(L=>`<tr><td>${L.name}</td><td>${L.stats.rooms}</td><td>${L.stats.reachable}</td><td>${L.stats.filled}</td><td>${L.stats.doors}</td><td>${L.stats.issues}</td></tr>`).join("")
+  +`<tr><td><b>Total</b></td><td><b>${tot.rooms}</b></td><td><b>${tot.reach}</b></td><td><b>${tot.filled}</b></td><td><b>${tot.doors}</b></td><td><b>${B.levels.reduce((a,L)=>a+L.stats.issues,0)}</b></td></tr>`;
+const K=B.checks;
+$("checks").innerHTML=`<li><b>Routable</b> means the room connects to the main network through detected doors, stairs and elevators.</li>
+<li><b>Filled in</b>: ${K.numbers_filled} room numbers the text reader missed were taken from the room directly above or below (marked * in the lists). Where both floors were read, that rule held for <b>${K.stack_rule_agree} of ${K.stack_rule_pairs}</b> room pairs.</li>
+<li><b>Floors were aligned</b> by matching wall positions, then <b>${K.stair_links}</b> stair links and <b>${K.elevator_links}</b> elevator links were made where shafts stack.</li>
+<li><b>Outdoors</b>: on ${B.levels.find(L=>L.key===K.ground)?.name||"the ground floor"}, the area around the building is walkable and ${K.exterior_doors} exterior doors are ways in and out. Tick Stay indoors to rule that out.</li>
+<li><b>Openings</b>: ${K.open_boundaries} drawn boundary lines between hallways and lobbies were opened, and ${K.assumed_openings} more openings were assumed where two hallways touch but no door was recognized.</li>
+<li><b>To review</b> counts what the parser flagged for a person to check, such as unlabeled spaces and rooms whose outline doesn't match the printed square footage.</li>`;
+const EXAMPLES=[["Other wing, via outside","1425","1207",false,false],["Same trip, staying indoors","1425","1207",false,true],["Floor 1 to floor 6","1101","6229",false,false],["Step-free to floor 4","2413","4107",true,false],["Basement to floor 5","0101","5315",false,false]];
+EXAMPLES.forEach(([label,a,b,nos,ind])=>{ if(!byId[a]||!byId[b])return; const btn=document.createElement("button"); btn.textContent=label; btn.onclick=()=>{$("from").value=a;$("to").value=b;$("nostairs").checked=!!nos;$("indoors").checked=!!ind;compute();}; $("chips").appendChild(btn); });
+
+// ---------- boot ----------
+colors();
+const first=EXAMPLES.find(e=>byId[e[1]]&&byId[e[2]]); if(first){$("from").value=first[1];$("to").value=first[2];}
+level=byId[$("from").value]?byId[$("from").value].lv:0;
+new ResizeObserver(()=>{resize();}).observe(map);
+new ResizeObserver(()=>{ if(isoSetup())drawIsoRoute(); }).observe(iso);
+resize(); compute();
+const retheme=()=>{colors();draw();drawIso();};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",retheme);
+new MutationObserver(retheme).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+window.__route=()=>R&&{dist:Math.round(R.dist*FT),secs:Math.round(R.secs),changes:R.changes,levels:R.legs.map(p=>B.levels[p.lv].key),steps:R.steps.filter(s=>!s.fl).map(s=>s.t+" | "+s.s)};
+let last=performance.now();
+function frame(now){ const dt=Math.min(.1,(now-last)/1000); last=now;
+  if(playing&&R){ walker+=dt*90; if(walker>=R.total){walker=R.total;playing=false;$("play").textContent="Walk again";} sync(); }
+  requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
